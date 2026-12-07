@@ -156,6 +156,11 @@ def load_posts(cfg: dict, include_drafts: bool) -> list[dict]:
             "html": html,
             "toc": toc if len(toc) >= 3 else [],
             "reading_time": max(1, round(words / WORDS_PER_MINUTE)),
+            "cover_page": bool(meta.get("cover_page", False)),
+            "cp_engagement": str(meta.get("cp_engagement", "")),
+            "cp_candidate": str(meta.get("cp_candidate", "")),
+            "cp_client": str(meta.get("cp_client", "")),
+            "cp_version": str(meta.get("cp_version", "1.0")),
         })
     posts.sort(key=lambda p: p["date"], reverse=True)
     for i, p in enumerate(posts):
@@ -311,7 +316,7 @@ def build(local: bool = False, port: int = 8000) -> None:
             "utf-8",
         )
 
-    write("index.html", "index.html", section="home", posts=posts[:5], total_posts=len(posts))
+    write("index.html", "index.html", section="home", posts=posts, total_posts=len(posts))
     write("blogs/index.html", "blog.html", section="blogs", page_title="Blogs", posts=posts)
     for p in posts:
         write(f"blogs/{p['slug']}/index.html", "post.html", section="blogs", post=p, no_bg=True,
@@ -420,7 +425,7 @@ def serve(port: int) -> None:
     threading.Thread(target=watch, daemon=True).start()
     handler = functools.partial(RangeHandler, directory=str(DIST))
     socketserver.ThreadingTCPServer.allow_reuse_address = True
-    with socketserver.ThreadingTCPServer(("127.0.0.1", port), handler) as httpd:
+    with socketserver.ThreadingTCPServer(("0.0.0.0", port), handler) as httpd:
         print(f"serving http://localhost:{port}  (Ctrl+C to stop)")
         try:
             httpd.serve_forever()
