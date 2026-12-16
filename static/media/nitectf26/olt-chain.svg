@@ -1,0 +1,76 @@
+<svg viewBox="0 0 680 760" xmlns="http://www.w3.org/2000/svg">
+  <title>OLT attack chain</title>
+  <style>
+    .h { font-family: Arial, Helvetica, sans-serif; }
+    .m { font-family: 'Courier New', Courier, monospace; }
+  </style>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#4b5563" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="680" height="760" fill="#111827"/>
+
+  <!-- title -->
+  <text class="h" x="340" y="32" text-anchor="middle" font-size="23" font-weight="700" fill="#f9fafb">OLT: attack chain</text>
+
+  <!-- BOX 1: upload polyglot — neutral -->
+  <rect x="90" y="44" width="500" height="60" rx="8" fill="rgba(107,114,128,0.18)" stroke="#6b7280" stroke-width="1"/>
+  <text class="h" x="340" y="68" text-anchor="middle" font-size="18" font-weight="600" fill="#d1d5db">upload GIF/HTML polyglot</text>
+  <text class="m" x="340" y="89" text-anchor="middle" font-size="12" fill="#9ca3af">GIF89a&lt;script&gt;...&lt;/script&gt; passes the magic-byte check on upload</text>
+
+  <line x1="340" y1="104" x2="340" y2="128" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- BOX 2: CRLF response splitting — red -->
+  <rect x="90" y="130" width="500" height="78" rx="8" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="1"/>
+  <text class="h" x="340" y="154" text-anchor="middle" font-size="18" font-weight="600" fill="#fca5a5">CRLF response splitting</text>
+  <text class="m" x="340" y="174" text-anchor="middle" font-size="12" fill="#fca5a5">GET /fid/a%0d%0a%0d%0a.html — nginx decodes the filename</text>
+  <text class="h" x="340" y="196" text-anchor="middle" font-size="14" fill="#f87171">CSP and nosniff fall into body → XSS on files.tessera.test</text>
+
+  <line x1="340" y1="208" x2="340" y2="230" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text class="h" x="346" y="223" font-size="12" fill="#6b7280">JS on files host</text>
+
+  <!-- BOX 3: cookie toss — teal -->
+  <rect x="90" y="232" width="500" height="60" rx="8" fill="rgba(20,184,166,0.12)" stroke="#14b8a6" stroke-width="1"/>
+  <text class="h" x="340" y="256" text-anchor="middle" font-size="18" font-weight="600" fill="#99f6e4">cookie toss</text>
+  <text class="m" x="340" y="277" text-anchor="middle" font-size="12" fill="#5eead4">psid on tessera.test  path=/theme.css  only</text>
+
+  <line x1="340" y1="292" x2="340" y2="316" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- BOX 4: CSS injection — teal -->
+  <rect x="90" y="318" width="500" height="78" rx="8" fill="rgba(20,184,166,0.12)" stroke="#14b8a6" stroke-width="1"/>
+  <text class="h" x="340" y="342" text-anchor="middle" font-size="18" font-weight="600" fill="#99f6e4">CSS injection via PUT /api/v1/theme</text>
+  <text class="h" x="340" y="362" text-anchor="middle" font-size="14" fill="#5eead4">open CORS, Bearer auth — callable from files.tessera.test</text>
+  <text class="m" x="340" y="382" text-anchor="middle" font-size="12" fill="#5eead4">6 oracle rules: selector triggers /api/live/poll?timeout=700</text>
+
+  <line x1="340" y1="396" x2="340" y2="420" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text class="h" x="346" y="412" font-size="12" fill="#6b7280">craft ticket, escalate URL</text>
+
+  <!-- BOX 5: admin bot — neutral -->
+  <rect x="90" y="422" width="500" height="46" rx="8" fill="rgba(107,114,128,0.12)" stroke="#6b7280" stroke-width="1"/>
+  <text class="h" x="340" y="450" text-anchor="middle" font-size="17" font-weight="600" fill="#d1d5db">admin bot opens the ticket URL (75 s review window)</text>
+
+  <line x1="340" y1="468" x2="340" y2="492" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- BOX 6: bot loads CSS — blue -->
+  <rect x="90" y="494" width="500" height="78" rx="8" fill="rgba(59,130,246,0.12)" stroke="#3b82f6" stroke-width="1"/>
+  <text class="h" x="340" y="518" text-anchor="middle" font-size="18" font-weight="600" fill="#93c5fd">bot loads /theme.css under tossed session</text>
+  <text class="h" x="340" y="538" text-anchor="middle" font-size="14" fill="#93c5fd">N true conditions → N long-poll sockets held (max 6)</text>
+  <text class="h" x="340" y="558" text-anchor="middle" font-size="14" fill="#7dd3fc">attacker probes 6 connections at t=350 ms, counts the slow ones</text>
+
+  <line x1="340" y1="572" x2="340" y2="596" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- BOX 7: XS-leak measurement — amber -->
+  <rect x="90" y="598" width="500" height="60" rx="8" fill="rgba(245,158,11,0.12)" stroke="#f59e0b" stroke-width="1"/>
+  <text class="h" x="340" y="620" text-anchor="middle" font-size="18" font-weight="600" fill="#fcd34d">fire 6 probes × 48 loads → 32-hex CSRF token</text>
+  <text class="h" x="340" y="642" text-anchor="middle" font-size="14" fill="#fbbf24">7 intervals per load: binary search 256→37→6→1 per hex char</text>
+
+  <line x1="340" y1="658" x2="340" y2="682" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- BOX 8: flag — green -->
+  <rect x="90" y="684" width="500" height="60" rx="8" fill="rgba(34,197,94,0.12)" stroke="#22c55e" stroke-width="1.5"/>
+  <text class="h" x="340" y="706" text-anchor="middle" font-size="18" font-weight="600" fill="#86efac">POST /staff/members → promote to agent</text>
+  <text class="m" x="340" y="728" text-anchor="middle" font-size="13" fill="#4ade80">GET /staff/vault → flag</text>
+
+  <text x="340" y="758" font-size="1" fill="#111827">.</text>
+</svg>

@@ -1,0 +1,124 @@
+<svg viewBox="0 0 680 648" xmlns="http://www.w3.org/2000/svg">
+  <title>jsdom vs Chrome on the same note body</title>
+  <style>
+    .h { font-family: Arial, Helvetica, sans-serif; }
+    .m { font-family: 'Courier New', Courier, monospace; }
+  </style>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#4b5563" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="680" height="648" fill="#111827"/>
+
+  <!-- title -->
+  <text class="h" x="340" y="30" text-anchor="middle" font-size="21" font-weight="700" fill="#f9fafb">Same note body, two different parsers</text>
+
+  <!-- input payload box -->
+  <rect x="20" y="40" width="640" height="38" rx="6" fill="rgba(107,114,128,0.15)" stroke="#4b5563" stroke-width="0.5"/>
+  <text class="m" x="340" y="64" text-anchor="middle" font-size="12" fill="#d1d5db">&lt;select&gt;&lt;style&gt;&lt;option title="&lt;/style&gt;&lt;script&gt;X&lt;/script&gt;"&gt;</text>
+
+  <!-- column headers -->
+  <rect x="20" y="90" width="216" height="36" rx="8" fill="rgba(20,184,166,0.15)" stroke="#14b8a6" stroke-width="1"/>
+  <text class="h" x="128" y="113" text-anchor="middle" font-size="18" font-weight="600" fill="#99f6e4">jsdom (parse5)</text>
+
+  <rect x="444" y="90" width="216" height="36" rx="8" fill="rgba(59,130,246,0.15)" stroke="#3b82f6" stroke-width="1"/>
+  <text class="h" x="552" y="113" text-anchor="middle" font-size="18" font-weight="600" fill="#93c5fd">Chrome 160.0.8166.0</text>
+
+  <text class="h" x="340" y="113" text-anchor="middle" font-size="13" fill="#6b7280">token read</text>
+
+  <!-- ROW 1: &lt;select&gt; -->
+  <!-- center token -->
+  <rect x="248" y="140" width="184" height="54" rx="6" fill="rgba(245,158,11,0.15)" stroke="#f59e0b" stroke-width="0.5"/>
+  <text class="m" x="340" y="172" text-anchor="middle" font-size="15" fill="#fcd34d">&lt;select&gt;</text>
+
+  <!-- jsdom annotation -->
+  <rect x="20" y="140" width="216" height="54" rx="6" fill="rgba(20,184,166,0.08)" stroke="#14b8a6" stroke-width="0.5"/>
+  <text class="h" x="128" y="161" text-anchor="middle" font-size="15" fill="#5eead4">enters "in select"</text>
+  <text class="h" x="128" y="181" text-anchor="middle" font-size="15" fill="#5eead4">insertion mode</text>
+
+  <!-- chrome annotation -->
+  <rect x="444" y="140" width="216" height="54" rx="6" fill="rgba(59,130,246,0.08)" stroke="#3b82f6" stroke-width="0.5"/>
+  <text class="h" x="552" y="161" text-anchor="middle" font-size="15" fill="#93c5fd">opened</text>
+  <text class="h" x="552" y="181" text-anchor="middle" font-size="15" fill="#93c5fd">(customizable select)</text>
+
+  <line x1="236" y1="167" x2="248" y2="167" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+  <line x1="432" y1="167" x2="444" y2="167" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+
+  <!-- ROW 2: &lt;style&gt; -->
+  <rect x="248" y="210" width="184" height="54" rx="6" fill="rgba(245,158,11,0.15)" stroke="#f59e0b" stroke-width="0.5"/>
+  <text class="m" x="340" y="242" text-anchor="middle" font-size="15" fill="#fcd34d">&lt;style&gt;</text>
+
+  <rect x="20" y="210" width="216" height="54" rx="6" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="0.5"/>
+  <text class="h" x="128" y="231" text-anchor="middle" font-size="15" fill="#fca5a5">not allowed in select</text>
+  <text class="h" x="128" y="251" text-anchor="middle" font-size="15" font-weight="600" fill="#f87171">→ DROPPED</text>
+
+  <rect x="444" y="210" width="216" height="54" rx="6" fill="rgba(59,130,246,0.08)" stroke="#3b82f6" stroke-width="0.5"/>
+  <text class="h" x="552" y="231" text-anchor="middle" font-size="15" fill="#93c5fd">kept as raw-text</text>
+  <text class="h" x="552" y="251" text-anchor="middle" font-size="15" fill="#93c5fd">element</text>
+
+  <line x1="236" y1="237" x2="248" y2="237" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+  <line x1="432" y1="237" x2="444" y2="237" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+
+  <!-- ROW 3: &lt;option title=" -->
+  <rect x="248" y="280" width="184" height="54" rx="6" fill="rgba(245,158,11,0.15)" stroke="#f59e0b" stroke-width="0.5"/>
+  <text class="m" x="340" y="303" text-anchor="middle" font-size="13" fill="#fcd34d">&lt;option title="</text>
+  <text class="h" x="340" y="323" text-anchor="middle" font-size="12" fill="#f59e0b">(start tag + attr)</text>
+
+  <rect x="20" y="280" width="216" height="54" rx="6" fill="rgba(20,184,166,0.08)" stroke="#14b8a6" stroke-width="0.5"/>
+  <text class="h" x="128" y="301" text-anchor="middle" font-size="15" fill="#5eead4">real &lt;option&gt; tag</text>
+  <text class="h" x="128" y="321" text-anchor="middle" font-size="15" fill="#5eead4">title value starts here</text>
+
+  <rect x="444" y="280" width="216" height="54" rx="6" fill="rgba(59,130,246,0.08)" stroke="#3b82f6" stroke-width="0.5"/>
+  <text class="h" x="552" y="301" text-anchor="middle" font-size="15" fill="#93c5fd">raw text continues</text>
+  <text class="h" x="552" y="321" text-anchor="middle" font-size="15" fill="#93c5fd">until &lt;/style&gt;</text>
+
+  <line x1="236" y1="307" x2="248" y2="307" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+  <line x1="432" y1="307" x2="444" y2="307" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+
+  <!-- ROW 4: &lt;/style&gt; -->
+  <rect x="248" y="350" width="184" height="54" rx="6" fill="rgba(245,158,11,0.15)" stroke="#f59e0b" stroke-width="0.5"/>
+  <text class="m" x="340" y="382" text-anchor="middle" font-size="15" fill="#fcd34d">&lt;/style&gt;</text>
+
+  <rect x="20" y="350" width="216" height="54" rx="6" fill="rgba(20,184,166,0.08)" stroke="#14b8a6" stroke-width="0.5"/>
+  <text class="h" x="128" y="371" text-anchor="middle" font-size="15" fill="#5eead4">still inside the</text>
+  <text class="h" x="128" y="391" text-anchor="middle" font-size="15" fill="#5eead4">title attribute value</text>
+
+  <rect x="444" y="350" width="216" height="54" rx="6" fill="rgba(59,130,246,0.08)" stroke="#3b82f6" stroke-width="0.5"/>
+  <text class="h" x="552" y="371" text-anchor="middle" font-size="15" fill="#93c5fd">raw text ends</text>
+  <text class="h" x="552" y="391" text-anchor="middle" font-size="15" fill="#93c5fd">body context resumes</text>
+
+  <line x1="236" y1="377" x2="248" y2="377" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+  <line x1="432" y1="377" x2="444" y2="377" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+
+  <!-- ROW 5: &lt;script&gt;X&lt;/script&gt;" -->
+  <rect x="248" y="420" width="184" height="54" rx="6" fill="rgba(245,158,11,0.15)" stroke="#f59e0b" stroke-width="0.5"/>
+  <text class="m" x="340" y="441" text-anchor="middle" font-size="12" fill="#fcd34d">&lt;script&gt;X&lt;/script&gt;"</text>
+  <text class="h" x="340" y="462" text-anchor="middle" font-size="12" fill="#f59e0b">(closes title attr)</text>
+
+  <rect x="20" y="420" width="216" height="54" rx="6" fill="rgba(20,184,166,0.08)" stroke="#14b8a6" stroke-width="0.5"/>
+  <text class="h" x="128" y="441" text-anchor="middle" font-size="15" fill="#5eead4">harmless attr text</text>
+  <text class="h" x="128" y="461" text-anchor="middle" font-size="15" fill="#5eead4">— inside the option</text>
+
+  <rect x="444" y="420" width="216" height="54" rx="6" fill="rgba(239,68,68,0.15)" stroke="#ef4444" stroke-width="1"/>
+  <text class="h" x="552" y="441" text-anchor="middle" font-size="15" fill="#fca5a5">parsed as real HTML</text>
+  <text class="h" x="552" y="461" text-anchor="middle" font-size="15" font-weight="600" fill="#f87171">→ script runs!</text>
+
+  <line x1="236" y1="447" x2="248" y2="447" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+  <line x1="432" y1="447" x2="444" y2="447" stroke="#4b5563" stroke-width="1" marker-end="url(#arr)"/>
+
+  <!-- OUTCOME ROW -->
+  <rect x="20" y="492" width="216" height="52" rx="8" fill="rgba(34,197,94,0.12)" stroke="#22c55e" stroke-width="1"/>
+  <text class="h" x="128" y="512" text-anchor="middle" font-size="16" font-weight="600" fill="#86efac">✓ no forbidden elements</text>
+  <text class="h" x="128" y="532" text-anchor="middle" font-size="15" fill="#4ade80">note is accepted</text>
+
+  <rect x="444" y="492" width="216" height="52" rx="8" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="1"/>
+  <text class="h" x="552" y="512" text-anchor="middle" font-size="16" font-weight="600" fill="#fca5a5">✗ script executes</text>
+  <text class="h" x="552" y="532" text-anchor="middle" font-size="15" fill="#f87171">in the bot's browser</text>
+
+  <!-- bottom notes -->
+  <text class="h" x="340" y="578" text-anchor="middle" font-size="14" fill="#6b7280">jsdom never sees the script — it is absorbed into the title attribute value.</text>
+  <text class="h" x="340" y="598" text-anchor="middle" font-size="14" fill="#6b7280">Chrome 135+ keeps &lt;style&gt; inside &lt;select&gt; (customizable select) and runs the real script.</text>
+
+  <text x="340" y="646" font-size="1" fill="#111827">.</text>
+</svg>

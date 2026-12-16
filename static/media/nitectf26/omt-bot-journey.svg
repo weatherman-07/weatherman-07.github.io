@@ -1,0 +1,109 @@
+<svg viewBox="0 0 680 760" xmlns="http://www.w3.org/2000/svg">
+  <title>The bot's tab, start to finish</title>
+  <style>
+    .h { font-family: Arial, Helvetica, sans-serif; }
+    .m { font-family: 'Courier New', Courier, monospace; }
+  </style>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#4b5563" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="darr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#374151" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="680" height="760" fill="#111827"/>
+
+  <!-- title -->
+  <text class="h" x="340" y="30" text-anchor="middle" font-size="21" font-weight="700" fill="#f9fafb">The bot's tab, start to finish</text>
+
+  <!-- URL column x=40 w=240, annotation column x=320 w=340 -->
+
+  <!-- ROW 1: /login — neutral -->
+  <rect x="40" y="48" width="240" height="50" rx="8" fill="rgba(107,114,128,0.15)" stroke="#6b7280" stroke-width="1"/>
+  <text class="m" x="160" y="78" text-anchor="middle" font-size="18" font-weight="600" fill="#d1d5db">/login</text>
+
+  <line x1="280" y1="73" x2="316" y2="73" stroke="#374151" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#darr)"/>
+  <text class="h" x="320" y="78" font-size="15" fill="#6b7280">bot types the archivist password</text>
+
+  <line x1="160" y1="98" x2="160" y2="122" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text class="h" x="166" y="114" font-size="12" fill="#6b7280">302 redirect</text>
+
+  <!-- ROW 2: /desk?shift=CODE — amber (important!) -->
+  <rect x="40" y="124" width="240" height="68" rx="8" fill="rgba(245,158,11,0.15)" stroke="#f59e0b" stroke-width="1.5"/>
+  <text class="m" x="160" y="150" text-anchor="middle" font-size="16" font-weight="600" fill="#fcd34d">/desk?shift=CODE</text>
+  <text class="h" x="160" y="172" text-anchor="middle" font-size="14" fill="#fbbf24">← shift code only here</text>
+
+  <line x1="280" y1="158" x2="316" y2="158" stroke="#374151" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#darr)"/>
+  <text class="h" x="320" y="148" font-size="15" fill="#6b7280">redirect after login</text>
+  <text class="h" x="320" y="166" font-size="15" fill="#6b7280">this URL is the ONLY place</text>
+  <text class="h" x="320" y="184" font-size="15" fill="#6b7280">the shift code ever surfaces</text>
+
+  <line x1="160" y1="192" x2="160" y2="216" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text class="h" x="166" y="208" font-size="12" fill="#6b7280">bot navigates here</text>
+
+  <!-- ROW 3: /desk/<sid> — blue -->
+  <rect x="40" y="218" width="240" height="68" rx="8" fill="rgba(59,130,246,0.12)" stroke="#3b82f6" stroke-width="1"/>
+  <text class="m" x="160" y="246" text-anchor="middle" font-size="16" font-weight="600" fill="#93c5fd">/desk/&lt;sid&gt;</text>
+  <text class="h" x="160" y="268" text-anchor="middle" font-size="13" fill="#7dd3fc">iframe: render.palimpsest.test</text>
+
+  <line x1="280" y1="252" x2="316" y2="252" stroke="#374151" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#darr)"/>
+  <text class="h" x="320" y="237" font-size="15" fill="#6b7280">the review page. our note</text>
+  <text class="h" x="320" y="255" font-size="15" fill="#6b7280">loads in the iframe.</text>
+  <text class="h" x="320" y="273" font-size="15" fill="#6b7280">JS: cookie toss + postMessage</text>
+
+  <line x1="160" y1="286" x2="160" y2="310" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text class="h" x="166" y="302" font-size="12" fill="#6b7280">review.js location.assign</text>
+
+  <!-- ROW 4: /notes/<A> — purple -->
+  <rect x="40" y="312" width="240" height="68" rx="8" fill="rgba(139,92,246,0.12)" stroke="#8b5cf6" stroke-width="1"/>
+  <text class="m" x="160" y="340" text-anchor="middle" font-size="16" font-weight="600" fill="#c4b5fd">/notes/&lt;A&gt;</text>
+  <text class="h" x="160" y="362" text-anchor="middle" font-size="13" fill="#a78bfa">loads as us via tossed cookie</text>
+
+  <line x1="280" y1="346" x2="316" y2="346" stroke="#374151" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#darr)"/>
+  <text class="h" x="320" y="333" font-size="15" fill="#6b7280">body goes in with innerHTML</text>
+  <text class="h" x="320" y="351" font-size="15" fill="#6b7280">scripts don't fire here.</text>
+  <text class="h" x="320" y="369" font-size="15" fill="#6b7280">but meta refresh does.</text>
+
+  <line x1="160" y1="380" x2="160" y2="404" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text class="h" x="166" y="396" font-size="12" fill="#6b7280">meta refresh, 2 s</text>
+
+  <!-- ROW 5: /notes/<A>/print — red (CSP bypass!) -->
+  <rect x="40" y="406" width="240" height="88" rx="8" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="1.5"/>
+  <text class="m" x="160" y="434" text-anchor="middle" font-size="15" font-weight="600" fill="#fca5a5">/notes/&lt;A&gt;/print</text>
+  <text class="h" x="160" y="456" text-anchor="middle" font-size="14" fill="#f87171">body streamed → CSP bypass</text>
+  <text class="h" x="160" y="476" text-anchor="middle" font-size="14" font-weight="600" fill="#ef4444">JS on palimpsest.test!</text>
+
+  <line x1="280" y1="450" x2="316" y2="450" stroke="#374151" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#darr)"/>
+  <text class="h" x="320" y="430" font-size="15" fill="#6b7280">fetch /desk → CSRF token</text>
+  <text class="h" x="320" y="448" font-size="15" fill="#6b7280">traverseTo(entries[1])</text>
+  <text class="h" x="320" y="466" font-size="15" fill="#6b7280">navigate event → shift code</text>
+  <text class="h" x="320" y="484" font-size="15" fill="#6b7280">keepalive POST: "shift=CODE"</text>
+
+  <!-- round 2 divider -->
+  <line x1="40" y1="516" x2="640" y2="516" stroke="#374151" stroke-width="1" stroke-dasharray="6 4"/>
+  <text class="h" x="340" y="534" text-anchor="middle" font-size="14" fill="#6b7280">submit again (shift code now known)</text>
+
+  <line x1="160" y1="542" x2="160" y2="562" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- ROW 6: /notes/<A>/print round 2 — amber -->
+  <rect x="40" y="564" width="240" height="68" rx="8" fill="rgba(245,158,11,0.12)" stroke="#f59e0b" stroke-width="1"/>
+  <text class="m" x="160" y="590" text-anchor="middle" font-size="15" font-weight="600" fill="#fcd34d">/notes/&lt;A&gt;/print</text>
+  <text class="h" x="160" y="612" text-anchor="middle" font-size="13" fill="#fbbf24">same journey, shift baked in</text>
+
+  <line x1="280" y1="598" x2="316" y2="598" stroke="#374151" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#darr)"/>
+  <text class="h" x="320" y="582" font-size="15" fill="#6b7280">fetch /api/desk/escrow</text>
+  <text class="h" x="320" y="600" font-size="15" fill="#6b7280">x-desk-shift: &lt;shift&gt;</text>
+  <text class="h" x="320" y="618" font-size="15" fill="#6b7280">keepalive POST: flag as comment</text>
+
+  <line x1="160" y1="632" x2="160" y2="652" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- ROW 7: flag — green -->
+  <rect x="40" y="654" width="240" height="50" rx="8" fill="rgba(34,197,94,0.12)" stroke="#22c55e" stroke-width="1.5"/>
+  <text class="h" x="160" y="684" text-anchor="middle" font-size="16" font-weight="600" fill="#86efac">flag as comment on our note</text>
+
+  <line x1="280" y1="679" x2="316" y2="679" stroke="#374151" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#darr)"/>
+  <text class="m" x="320" y="682" font-size="12" fill="#6b7280">GET /api/notes/&lt;id&gt;/comments</text>
+
+  <text x="340" y="758" font-size="1" fill="#111827">.</text>
+</svg>
