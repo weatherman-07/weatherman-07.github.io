@@ -190,7 +190,7 @@ body:not(.sec-home) .film { opacity: calc(var(--film) * .5); }
 .prose h3 { font-size: 1.3rem; margin: 2em 0 .5em; scroll-margin-top: 90px; }
 .prose .headerlink { opacity: 0; margin-left: .5rem; text-decoration: none; font-family: var(--mono); }
 .prose :is(h2, h3):hover .headerlink, .prose .headerlink:focus { opacity: 1; }
-.prose img { max-width: 100%; height: auto; border: 2px solid var(--accent); }
+.prose img { max-width: 100%; height: auto; }
 .prose blockquote { margin: 1.5em 0; padding: .1em 1.2em; border-left: 6px solid var(--accent); color: var(--ash); }
 .prose hr { border: 0; border-top: 2px dashed var(--line); margin: 2.5rem 0; }
 .prose ul, .prose ol { padding-left: 1.4rem; }

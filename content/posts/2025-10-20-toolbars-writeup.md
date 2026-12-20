@@ -7,13 +7,13 @@ tags = ["web", "xss", "ctf"]
 
 This was an eye opener challenge for me. I used to think XS-Leaks is peak (it still is) but I've never come across or attempted such a complex challenge before. I couldn't solve it while the CTF was going on, but looking at the post-CTF discussion I knew I had to upsolve it, and that was mentally straining honestly. I had to take a few walk sessions trying to understand "how... why does this work." Anyways, the challenge only had 10 solves. The CTF platform was IKEA-themed (very fitting for a toolbar challenge):
 
-<img src="/assets/media/toolbars/00-challenge-page.jpg" alt="Hack.lu CTF 2025 archive page for TOOLBARS showing Sold: 10, Price: $313, Designer: pspaul" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/00-challenge-page.jpg" alt="Hack.lu CTF 2025 archive page for TOOLBARS showing Sold: 10, Price: $313, Designer: pspaul" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 The setup: a Next.js 15 app with raw HTML injection through `dangerouslySetInnerHTML` and a live `eval()` three components away. Getting from one to the other is the whole challenge. The CSP blocks every obvious bridge.
 
 **Downloads:** [challenge-src.zip](/assets/downloads/toolbars/challenge-src.zip)
 
-<img src="/assets/media/toolbars/01-challenge-overview.jpg" alt="The TOOLBARS challenge page, four draggable toolbar widgets on a Windows XP-style background" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/01-challenge-overview.jpg" alt="The TOOLBARS challenge page, four draggable toolbar widgets on a Windows XP-style background" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 ---
 
@@ -82,7 +82,7 @@ function renderMarkdown(md) {
 
 Two React props on that div. During hydration, React walks each DOM node and applies the component's props to it. For most nodes it just checks for mismatches. For a `dangerouslySetInnerHTML` node, React always calls `element.innerHTML = html`. This is in `updateDOMProperties` in the reconciler, the same path that runs during a normal re-render, not special hydration-only code. `suppressHydrationWarning` suppresses the console warning React would otherwise emit about the mismatch between the document-parsed DOM and the fragment-parsed result. The innerHTML assignment happens either way. The attack relies on `innerHTML` running unconditionally, not being skipped when the content happens to match.
 
-<img src="/assets/media/toolbars/02-markdown-rendered.jpg" alt="MarkdownBar showing rendered markdown: italic, bold, and code" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/02-markdown-rendered.jpg" alt="MarkdownBar showing rendered markdown: italic, bold, and code" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 ---
 
@@ -126,14 +126,14 @@ export default function CalcBar() {
 
 The sink is `eval(code)`. On first mount:
 
-1. `useState()` → `code = undefined`, `result = ""`
+1. `useState()` â†’ `code = undefined`, `result = ""`
 2. Component renders with `value={undefined}`. React omits HTML attributes when a prop is `undefined`, so the SSR `<input>` has no `value` attribute. It's uncontrolled.
 3. `useEffect` fires after hydration: reads `input.current.value`, calls `setCode(that value)`
 4. `useMemo` recalculates: `eval(code)`
 
 If we control `input.current.value` at the time `useEffect` runs, we win. `input.current` is a React ref. During hydration, React walks the DOM and assigns each ref to the DOM element at the ref's position in the component tree. Control the DOM element at that position, control the ref.
 
-<img src="/assets/media/toolbars/03-calcbar-working.jpg" alt="CalcBar showing 2+2 = 4" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/03-calcbar-working.jpg" alt="CalcBar showing 2+2 = 4" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 ---
 
@@ -236,12 +236,12 @@ await sleep(10_000);
 **Breaking out with closing tags:** The `dangerouslySetInnerHTML` div is nested inside:
 
 ```
-<section class="toolbar">          ← MarkdownBar section
+<section class="toolbar">          â† MarkdownBar section
   <div>...</div>
   <div>x</div>
   <div><img...> Markdown</div>
-  <div>                            ← children div (outer)
-    <div suppresshydrationwarning> ← our injection target (inner)
+  <div>                            â† children div (outer)
+    <div suppresshydrationwarning> â† our injection target (inner)
       OUR ?md= CONTENT
 ```
 
@@ -261,11 +261,11 @@ So after hydration:
 
 We're stuck inside.
 
-<img src="/assets/media/toolbars/09-console-ssr-escape.jpg" alt="Console showing fetch of the raw SSR HTML with the injection string appearing at header level in the page source" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/09-console-ssr-escape.jpg" alt="Console showing fetch of the raw SSR HTML with the injection string appearing at header level in the page source" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 Fetching the raw SSR HTML confirms the escape happened at the server level: the injected content appears at header level in the page source, not inside the div. The browser's document parser placed it correctly.
 
-<img src="/assets/media/toolbars/08-console-trap.jpg" alt="Console showing error #418 and markerParentTag: 'DIV', the marker element trapped inside the div after hydration" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/08-console-trap.jpg" alt="Console showing error #418 and markerParentTag: 'DIV', the marker element trapped inside the div after hydration" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 After React runs, `markerParentTag: 'DIV'`, the marker ended up inside the div. React threw error #418 because the MarkdownBar subtree no longer matches the RSC payload after the innerHTML reassignment. The SSR HTML had the escape; the post-hydration DOM doesn't.
 
@@ -287,7 +287,7 @@ The RSC payload encodes positions: "CalcBar is the fourth child of `<header>`." 
 
 ## How React hydrates a Next.js page
 
-<img src="/assets/media/toolbars/07-console-baseline.jpg" alt="Console output showing header.childNodes with 4 section.toolbar elements, CalcBar at index 3 with input placeholder '2+2'" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/07-console-baseline.jpg" alt="Console output showing header.childNodes with 4 section.toolbar elements, CalcBar at index 3 with input placeholder '2+2'" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 Querying `header.childNodes` on the unmodified page: four `section.toolbar` elements, CalcBar's input at index `[3]` with placeholder `'2+2'`. This is the position we need to control.
 
@@ -296,10 +296,10 @@ Client components (`CalcBar`, `CounterBar`, `RotatorBar`) are also server-render
 ```
 RSC payload:              DOM (after browser parsing):
 header                    header
-  section[0] ← CounterBar  ←→  section.toolbar
-  section[1] ← RotatorBar  ←→  section.toolbar
-  section[2] ← MarkdownBar ←→  section.toolbar
-  section[3] ← CalcBar     ←→  section.toolbar  ← key
+  section[0] â† CounterBar  â†â†’  section.toolbar
+  section[1] â† RotatorBar  â†â†’  section.toolbar
+  section[2] â† MarkdownBar â†â†’  section.toolbar
+  section[3] â† CalcBar     â†â†’  section.toolbar  â† key
 ```
 
 <img src="/assets/media/toolbars/diag-02-hydration-walk.png" alt="Diagram showing React walking RSC payload tree and DOM childNodes in parallel, with CalcBar at header[3] being hydrated onto our injected fake section" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
@@ -377,19 +377,19 @@ The real CalcBar section from the SSR stream ends up after `</main>` at body lev
 ?md=</div></section><section draggable="true" class="toolbar"><div>...</div><div>x</div><div><img src="/calc.png" alt="Logo"></div><div><input placeholder="2+2" value="document.title='PWNED'">&nbsp;=&nbsp;<code></code></div></section></header><main><h1>Toolbars</h1><h3>Good ol' toolbars, helpful as ever.</h3></main>
 ```
 
-<img src="/assets/media/toolbars/04-exploit-pwned.jpg" alt="Exploit firing, CalcBar shows the payload in the input and PWNED as the result" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/04-exploit-pwned.jpg" alt="Exploit firing, CalcBar shows the payload in the input and PWNED as the result" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
-<img src="/assets/media/toolbars/05-exploit-zoom.png" alt="Zoomed in, input shows the payload expression, result code shows PWNED" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/05-exploit-zoom.png" alt="Zoomed in, input shows the payload expression, result code shows PWNED" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 `eval("document.title='PWNED'")` returns `"PWNED"` (the value of the assignment), which renders in `<code>`. `useEffect` fired, eval ran.
 
-<img src="/assets/media/toolbars/10-console-working.jpg" alt="Console showing calcInput: '1+1', codeResult: '2', headerChildCount: 4, exploit confirmed with no hydration errors" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/10-console-working.jpg" alt="Console showing calcInput: '1+1', codeResult: '2', headerChildCount: 4, exploit confirmed with no hydration errors" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 Verifying with a simpler payload: `headerChildCount: 4`, `calcInput: '1+1'`, `codeResult: '2'`. No hydration errors. The fake section was adopted at header[3], `useEffect` read the value, eval ran. The page fix (`</header><main>...</main>`) gave React a structurally correct DOM so no re-render was triggered.
 
 One visible side-effect: the injected `<section class="toolbar">` exists in the DOM as a real element, so the browser renders it as an actual toolbar on the page. React never touches it after hydration, so it stays there as a ghost toolbar with the input pre-filled to `1+1`.
 
-<img src="/assets/media/toolbars/11-secondary-bar.jpg" alt="The injected fake CalcBar section rendered as a visible toolbar on the page, showing the pre-filled input" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/11-secondary-bar.jpg" alt="The injected fake CalcBar section rendered as a visible toolbar on the page, showing the pre-filled input" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 For the actual payload, swap `document.title='PWNED'` with:
 
@@ -405,7 +405,7 @@ The whole value passed to `?md=` needs to be percent-encoded in the URL. That's 
 
 ## Alternate approach (what Jorian did)
 
-<img src="/assets/media/toolbars/13-jorian-discord.png" alt="Jorian's Discord message describing his approach: editing the response HTML of the input to a value with alert, then building the payload with a dangling open comment, ending with RSC boundary markers" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/13-jorian-discord.png" alt="Jorian's Discord message describing his approach: editing the response HTML of the input to a value with alert, then building the payload with a dangling open comment, ending with RSC boundary markers" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 Jorian used the same escape and the same fake section, but instead of reconstructing the page structure manually, he ended the payload with `<!--$--><!--`:
 
@@ -417,7 +417,7 @@ Jorian used the same escape and the same fake section, but instead of reconstruc
 
 The XSS proof is `alert(1)`. `alert()` returns `undefined`. `String(undefined)` = `"undefined"`. CalcBar displays that in `<code>`. Empty `<code>` means eval threw. `= undefined` means it ran.
 
-<img src="/assets/media/toolbars/12-jorian-alert-undefined.jpg" alt="Working exploit: CalcBar shows alert(1) in the input and = undefined as the result, page looks completely normal" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/12-jorian-alert-undefined.jpg" alt="Working exploit: CalcBar shows alert(1) in the input and = undefined as the result, page looks completely normal" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 No popup, no title change. The only sign is `= undefined` in the CalcBar.
 
@@ -446,7 +446,7 @@ document.querySelector('header').children[3].querySelector('code').textContent
 
 ## Flag
 
-<img src="/assets/media/toolbars/06-flag-exfil.png" alt="Webhook showing the exfiltrated flag cookie" style="border:1px solid #ccc;max-width:100%;height:auto;display:block;margin:1.5em 0">
+<img src="/assets/media/toolbars/06-flag-exfil.png" alt="Webhook showing the exfiltrated flag cookie" style="max-width:100%;height:auto;display:block;margin:1.5em 0">
 
 ```
 flag{hydration_is_important}
