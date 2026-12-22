@@ -333,6 +333,10 @@ def build(local: bool = False, port: int = 8000) -> None:
         for p in posts
     }
     (DIST / "search.json").write_text(json.dumps(index, ensure_ascii=False), "utf-8")
+    # Tiny post list for the 3D easter egg (one flag per post, oldest first).
+    (DIST / "posts.json").write_text(json.dumps([
+        {"no": p["no"], "slug": p["slug"], "title": p["title"], "summary": p["summary"], "url": f"{cfg['base_path']}/blogs/{p['slug']}/"}
+        for p in sorted(posts, key=lambda p: p["date"])], ensure_ascii=False), "utf-8")
     (DIST / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {cfg['url']}{cfg['base_path']}/sitemap.xml\n")
 
     def copy_changed(src, dst):                    # skip files that are already up to date (or locked while playing)

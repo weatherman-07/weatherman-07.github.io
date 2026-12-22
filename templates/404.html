@@ -1,9 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="hero short">
+<section class="hero short lost">
+  <svg class="bolt" viewBox="0 0 120 240" aria-hidden="true"><path d="M78 0 8 138h44L34 240 112 92H66L78 0Z"/></svg>
   <p class="tagline">$ cat /missing/page</p>
   <h1 class="name"><span class="a grain">404</span></h1>
+  <span class="scrawl" aria-hidden="true">// lost in the storm</span>
   <p class="lead">No such file or directory. The page moved, or the storm took it.</p>
   <p class="cta"><a class="btn primary" href="{{ u('/') }}">back home</a> <a class="btn" href="{{ u('/blogs/') }}">search blogs</a></p>
+  <p class="lostlink"><button type="button" class="linkbtn" data-wander>&hellip;or wander the storm</button></p>
 </section>
 {% endblock %}

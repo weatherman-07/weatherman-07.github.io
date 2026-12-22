@@ -5,3 +5,7 @@ design/
 .venv-wsl/
 __pycache__/
 *.pyc
+
+# private draft: never publish
+content/posts/2026-11-28-trilocor-cpts-writeup.md
+static/media/trilocor-cpts/
