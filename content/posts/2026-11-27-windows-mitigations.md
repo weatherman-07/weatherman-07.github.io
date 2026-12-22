@@ -12,7 +12,7 @@ I'm not going to go super deep on the theory here. For that, go read [Connor McG
 
 The driver is on [loldrivers.io](https://www.loldrivers.io/drivers/2d301a46-ceb6-477c-8a51-463a6ded3524/) and as of writing it's still not blocked by the vulnerable drivers list in Core Isolation, and it's validly signed, so it loads fine.
 
-<video controls playsinline style="max-width:100%;display:block;margin:1.5em auto;border-radius:6px">
+<video autoplay muted loop playsinline style="max-width:100%;display:block;margin:1.5em auto;border-radius:6px">
   <source src="/assets/media/windows-mitigations/byovd-demo.mp4" type="video/mp4">
 </video>
 

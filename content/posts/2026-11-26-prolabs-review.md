@@ -35,6 +35,12 @@ I've dropped my reviews on all the Pro Labs below so that you get an idea which 
 
 ## Dante
 
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/dante-icon.webp" alt="Dante lab icon" loading="lazy"><span class="lab-map-label">Dante network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/dante-diagram.svg" alt="Dante Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/dante-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
+
 <img src="/assets/media/prolabs-review/cert-dante.jpg" alt="Dante Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
 Dante is an entry level beginner friendly Pro Lab with 14 machines and 27 flags to capture. It took me 5 days to finish. Don't expect anything realistic, the lab is meant for you to get a gist of figuring out your workflows and approach. Something worth building upon while doing this lab is taking notes on your approach/sequence of things you do. By workflows I mean figuring out ways to improve upon getting the work done efficiently. You can save a lot of time by running things in parallel but that only comes through practice. So I'd suggest making all the mistakes you could when attempting it for the first time, and once you finish the lab, redo it by fixing all your mistakes.
@@ -49,6 +55,12 @@ One thing I hate: people just enable SeImpersonatePrivilege on the Windows machi
 
 ## Alchemy
 
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/alchemy-icon.webp" alt="Alchemy lab icon" loading="lazy"><span class="lab-map-label">Alchemy network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/alchemy-diagram.svg" alt="Alchemy Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/alchemy-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
+
 <img src="/assets/media/prolabs-review/cert-alchemy.jpg" alt="Alchemy Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
 Alchemy is easy-medium difficulty Pro Lab focusing on Operational Technology (OT) and Industrial Control Systems (ICS) environments. It's set in a fictional brewing company called Sogard Brewing Co. The theme is pretty dope I'd say, it's built around an operational brewery plant. At the end of the day even if you learn nothing new from this lab, you'd at least learn how to pump some good ice cold beer!
@@ -59,11 +71,17 @@ The highlight of the Lab, the OT section will introduce you to some custom PLCs 
 
 I would say attempt the OT section unprepared, preparation might cloud your expectation or create tunnel vision when you actually sit and think of an exploit. The whole memory map, r/w registers & coils can be learnt on the go. This kinda helped me come across that Modbus has no authentication by itself, vendors mimic security by reserving registers for passwords and blocking reads/writes until correct values are written at certain regions. The difficult part though is scripting. You'll have to depend on pymodbus throughout for coil enumeration and the final exploit. The fun part though is sometimes it'll either be an actual logic bug that you'll notice in the ST file or it might be a web exploit to get the flag. Anyways, still the tip remains **make sense of the information present**.
 
-**PS: I solved this way back at the start of the year and recently came to know that this Pro Lab has been removed. It might turn up in the enterprise section sometime later but nonetheless it's sad to know that it's not included anymore in the Pro Lab sub.**
+PS: I solved this way back at the start of the year and recently came to know that this Pro Lab has been removed. It might turn up in the enterprise section sometime later but nonetheless it's sad to know that it's not included anymore in the Pro Lab sub.
 
 ---
 
 ## Zephyr
+
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/zephyr-icon.svg" alt="Zephyr lab icon" loading="lazy"><span class="lab-map-label">Zephyr network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/zephyr-diagram.svg" alt="Zephyr Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/zephyr-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
 
 <img src="/assets/media/prolabs-review/cert-zephyr.jpg" alt="Zephyr Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
@@ -81,6 +99,12 @@ PS: I went back and solved this recently once more and seems the VMs have been u
 
 ## RastaLabs
 
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/rastalabs-icon.webp" alt="RastaLabs lab icon" loading="lazy"><span class="lab-map-label">RastaLabs network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/rastalabs-diagram.svg" alt="RastaLabs Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/rastalabs-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
+
 <img src="/assets/media/prolabs-review/cert-rastalabs.jpg" alt="RastaLabs Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
 RastaLabs made by the goat [rastamouse](https://rastamouse.me/) 9 years ago. Bro disappeared from the HTB community to work on Crystal Palace. This is the first lab that has some proper defense running like Defender and AppLocker so FAFO isn't going to work out like before. You'll have to figure out your payload before dropping it. Since this is where you start working on evasion, it's better to spin up a VM and test your loaders or BOFs before dropping. Again C2 would help greatly but I never learn my lesson and continued doing things manually.
@@ -94,6 +118,12 @@ Hmm honestly I have no advice on this one. The lab is pretty old so it's bound t
 ---
 
 ## Offshore
+
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/offshore-icon.webp" alt="Offshore lab icon" loading="lazy"><span class="lab-map-label">Offshore network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/offshore-diagram.svg" alt="Offshore Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/offshore-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
 
 <img src="/assets/media/prolabs-review/cert-offshore.jpg" alt="Offshore Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
@@ -109,6 +139,12 @@ The lab is old and large and shared with other players, so things break. Expect 
 
 ## Wutai
 
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/wutai-icon.svg" alt="Wutai lab icon" loading="lazy"><span class="lab-map-label">Wutai network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/wutai-diagram.svg" alt="Wutai Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/wutai-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
+
 <img src="/assets/media/prolabs-review/cert-wutai.jpg" alt="Wutai Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
 Wutai is where, setting-wise things get realistic, very realistic. Wutai, Shinra and Ifrit were previously part of [xct](https://vuln.dev/)'s Vulnlabs which got ported to HTB's ecosystem ever since xct joined their content team. Vulnlabs used to be the OG Pro Labs since they actually focused on evasion a lot. You'd be given a Wazuh read-only account to watch your detections fire in real time and tune your approach accordingly. That feedback loop is something you won't find in most labs and it changes how you think about what you're running (again reminder to test your payloads by recreating the environment in a VM). You should think beyond and go a step further to reverse Wazuh rules and create bypasses.
@@ -121,6 +157,12 @@ I'm putting this one here because you should test your speed on this one. There 
 
 ## Ifrit
 
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/ifrit-icon.svg" alt="Ifrit lab icon" loading="lazy"><span class="lab-map-label">Ifrit network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/ifrit-diagram.svg" alt="Ifrit Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/ifrit-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
+
 <img src="/assets/media/prolabs-review/cert-ifrit.jpg" alt="Ifrit Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
 Ifrit is the second Vulnlab port alongside Wutai and Shinra. Same deal with the SIEM, you get a read-only Kibana dashboard this time to watch detections. The key difference from Wutai is that this one is an assumed breach scenario, you're handed a list of VDI users with their passwords already, so there's no initial foothold phase. You just log in and go.
@@ -132,6 +174,12 @@ Ultimately though with this one I was able to figure out my loader game that sti
 ---
 
 ## Wanderer
+
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/wanderer-icon.webp" alt="Wanderer lab icon" loading="lazy"><span class="lab-map-label">Wanderer network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/wanderer-diagram.svg" alt="Wanderer Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/wanderer-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
 
 <img src="/assets/media/prolabs-review/cert-wanderer.jpg" alt="Wanderer Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
@@ -151,6 +199,12 @@ The rest of the portion of the lab except for the new things that you'll come ac
 
 ## Shinra
 
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/shinra-icon.svg" alt="Shinra lab icon" loading="lazy"><span class="lab-map-label">Shinra network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/shinra-diagram.svg" alt="Shinra Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/shinra-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
+
 <img src="/assets/media/prolabs-review/cert-shinra.jpg" alt="Shinra Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
 Shinra was the most recent addition to Pro Labs and it came along with Wutai. Absolute game changer. I wanted to blood it so bad ever since it came out but was long stuck on the last flag for a good while, somehow managed to be the 4th person to finish it. Also the SIEM sticks, read-only account to watch detections. This time Idk what EDR it was across all endpoints but it was doing a very good job. So evasion and covert operations is the entire point here.
@@ -163,6 +217,12 @@ Three AD forests to compromise. Again phishing is there. The lab covers a lot of
 
 ## Cybernetics
 
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/cybernetics-icon.webp" alt="Cybernetics lab icon" loading="lazy"><span class="lab-map-label">Cybernetics network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/cybernetics-diagram.svg" alt="Cybernetics Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/cybernetics-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
+
 <img src="/assets/media/prolabs-review/cert-cybernetics.jpg" alt="Cybernetics Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
 Cybernetics is RTO level II and the biggest by a lot. Five domains, 25 flags, 28+ machines. The fictional company's gone through several pentest rounds and hardened after each one, so fully patched OS and EDR across all hosts. Zero CVE-based exploits. If you haven't worked with a C2 till now you're gonna feel the need on this one. Shinra should've pushed you there but Cybernetics will make sure. It was fun and funny as well coz I started doing this lab in between an offline bootcamp that started teaching C2.
@@ -171,11 +231,17 @@ Phishing is back and honestly the hardest part of this lab for most. Once you're
 
 The last domain is Inception themed. Flag names, machine names, all of it. It's a fun last leg. But I'll warn that this is gonna take a lot of time, so I'd again suggest to hit the HTB Discord community and ask for a nudge.
 
-**PS: Same as Alchemy, Cybernetics has been removed from the Pro Lab sub. Hopefully it turns up in the enterprise section at some point.**
+PS: Same as Alchemy, Cybernetics has been removed from the Pro Lab sub. Hopefully it turns up in the enterprise section at some point.
 
 ---
 
 ## APTLabs
+
+<details class="lab-map">
+<summary class="lab-map-top"><img class="lab-icon" src="/assets/media/prolabs-review/labs/aptlabs-icon.webp" alt="APTLabs lab icon" loading="lazy"><span class="lab-map-label">APTLabs network layout</span></summary>
+<img class="lab-diagram" src="/assets/media/prolabs-review/labs/aptlabs-diagram.svg" alt="APTLabs Pro Lab network layout diagram" loading="lazy">
+<a class="lab-map-open" href="/assets/media/prolabs-review/labs/aptlabs-diagram.svg" target="_blank" rel="noopener">open full size &#8599;</a>
+</details>
 
 <img src="/assets/media/prolabs-review/cert-aptlabs.jpg" alt="APTLabs Pro Lab Certificate of Completion" style="max-width:65%;border-radius:6px;margin:1.5em auto;border:none;display:block">
 
@@ -193,4 +259,4 @@ JEA is in here too. If you haven't come across it before, watch [this DEF CON 25
 
 This is gonna take the longest of any lab. Only tip would be to go beyond default wordlists for cracking. Whoever made this was definitely smoking the good stuff or has been in the APT scenes for some time. Nonetheless if you're looking for some spice, this is the one.
 
-**PS: One of the only labs that could help develop an APT mindset, but sadly it's been removed from the Pro Lab sub as well.**
+PS: One of the only labs that could help develop an APT mindset, but sadly it's been removed from the Pro Lab sub as well.

@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% from "_macros.html" import post_row %}
 {% block content %}
-<h1 class="page-title grain">Blogs</h1>
-<p class="muted">Search the full text, or narrow by tag.</p>
+<header class="list-head">
+  <h1 class="page-title grain">Blogs</h1>
+  <span class="scrawl" aria-hidden="true">// the rain log</span>
+</header>
 
 <div class="finder" id="search">
   <label class="search">
@@ -19,7 +21,7 @@
 </div>
 
 {% if posts %}
-<ul class="rows" id="post-list">{% for p in posts %}{{ post_row(p) }}{% endfor %}</ul>
+<ul class="rows" id="post-list">{% for p in posts %}{{ post_row(p, loop.index) }}{% endfor %}</ul>
 <p id="no-results" class="muted" hidden>Nothing matches that. Try fewer words or clear the tags.</p>
 {% else %}
 <p class="muted">No blogs yet.</p>

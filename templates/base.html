@@ -23,6 +23,18 @@
       if ("{{ section }}" === "home" && !seen && !calm) r.classList.add("intro-on");
     })();
   </script>
+  <script>
+    // Rain setting (off / drizzle / storm): remembered per browser, off by default for visitors who ask for reduced motion.
+    (function () {
+      var m = "drizzle";
+      try {
+        var s = localStorage.getItem("rain");
+        if (s === "off" || s === "drizzle" || s === "storm") m = s;
+        else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) m = "off";
+      } catch (e) {}
+      document.documentElement.setAttribute("data-rain", m);
+    })();
+  </script>
   <link rel="stylesheet" href="{{ u('/assets/pygments.css') }}">
   <link rel="stylesheet" href="{{ u('/assets/style.css') }}">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230a0a0a'/%3E%3Cpath d='M5 26C7 12 17 5 28 6 19 9 11 15 5 26Z' fill='%23ffd60a'/%3E%3C/svg%3E">
@@ -49,6 +61,8 @@
     {% endif %}
   {% endif %}
   <div class="film" aria-hidden="true"></div>
+  <div class="flash" id="flash" aria-hidden="true"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   {% if section == 'home' %}
   <div id="intro" aria-hidden="true"><div class="strip grain">{{ site.title|upper }}</div></div>
@@ -57,13 +71,18 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap topbar">
-      <a class="prompt" href="{{ u('/') }}" aria-label="Home">
-        <em>{{ site.handle }}</em>@{{ site.host }}:~/{{ section if section not in ('404', 'tags') else 'lost' if section == '404' else 'tags' }} $<span class="cur" aria-hidden="true"></span>
+      <a class="brand" href="{{ u('/') }}" aria-label="{{ site.title }}, home">
+        <svg class="brand-slash" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 26C7 12 17 5 28 6 19 9 11 15 5 26Z"/></svg>
+        <span class="brand-name">{{ site.title|upper }}</span>
       </a>
       <nav aria-label="Main">
-        <a href="{{ u('/') }}" {% if section == 'home' %}aria-current="page"{% endif %}>~/home</a>
-        <a href="{{ u('/blogs/') }}" {% if section in ('blogs', 'tags') %}aria-current="page"{% endif %}>~/blogs</a>
-        <a href="{{ u('/about/') }}" {% if section == 'about' %}aria-current="page"{% endif %}>~/about</a>      </nav>
+        <a href="{{ u('/') }}" {% if section == 'home' %}aria-current="page"{% endif %}>Home</a>
+        <a href="{{ u('/blogs/') }}" {% if section in ('blogs', 'tags') %}aria-current="page"{% endif %}>Blogs</a>
+        <a href="{{ u('/about/') }}" {% if section == 'about' %}aria-current="page"{% endif %}>About</a>
+        <button type="button" class="rain-btn" id="rain-btn" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C9 7 5 10.5 5 15a7 7 0 0 0 14 0c0-4.500-4-8-7-13Z"/></svg>
+        </button>
+      </nav>
     </div>
   </header>
 

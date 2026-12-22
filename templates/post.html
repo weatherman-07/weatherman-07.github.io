@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% from "_macros.html" import tag_list, severity %}
 {% block content %}
+<div class="progress" id="progress" aria-hidden="true"></div>
 <article class="post">
   <header class="post-header">
     <p class="meta">
-      <time datetime="{{ post.date.isoformat() }}">{{ post.date|date }}</time>
-      {% if post.updated %}· updated <time datetime="{{ post.updated.isoformat() }}">{{ post.updated|date }}</time>{% endif %}
+      <time class="pill" datetime="{{ post.date.isoformat() }}">{{ post.date|date }}</time>
+      {% if post.updated %}<span>updated <time datetime="{{ post.updated.isoformat() }}">{{ post.updated|date }}</time></span>{% endif %}
       {% if post.draft %}<span class="sev draft">draft</span>{% endif %}
+      <span class="scrawl" aria-hidden="true">// {{ post.reading_time }} min of rain</span>
     </p>
     <h1>{{ post.title }}</h1>
     {% if post.summary %}<p class="lead">{{ post.summary }}</p>{% endif %}
@@ -19,11 +21,42 @@
     {{ tag_list(post.tags) }}
   </header>
 
+  {% if post.cover_page %}
+  <div class="cover-page">
+    <div class="cp-logo">
+      <svg class="cp-htb-icon" viewBox="0 0 68 76" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="34,2 65,20 65,56 34,74 3,56 3,20" stroke="#9fef00" stroke-width="2.5" fill="none"/>
+        <polygon points="34,20 49,28.5 34,37 19,28.5" stroke="#9fef00" stroke-width="2" fill="none"/>
+        <polygon points="19,28.5 19,46 34,54.5 34,37" stroke="#9fef00" stroke-width="2" fill="none"/>
+        <polygon points="34,37 34,54.5 49,46 49,28.5" stroke="#9fef00" stroke-width="2" fill="none"/>
+      </svg>
+      <div class="cp-wordmark"><span class="cp-w-hack">HACK</span><span class="cp-w-the">THE</span><span class="cp-w-box">BOX</span></div>
+    </div>
+    <div class="cp-body">
+      <p class="cp-title">Penetration Test</p>
+      <p class="cp-engagement">{{ post.cp_engagement }}</p>
+      <p class="cp-subtitle">Report of Findings</p>
+      <p class="cp-exam">HTB Certified Penetration Testing Specialist (CPTS) Exam Report</p>
+      <p class="cp-candidate">Candidate Name: {{ post.cp_candidate }}</p>
+    </div>
+    <div class="cp-footer">
+      <p class="cp-confidential">CONFIDENTIAL</p>
+      <div class="cp-client-block">
+        <p class="cp-client-name">{{ post.cp_client }}</p>
+        <p class="cp-version">Version: {{ post.cp_version }}</p>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   {% if post.toc %}
-  <nav class="toc" aria-label="Table of contents">
-    <p class="toc-title">contents</p>
-    <ol>{% for h in post.toc %}<li class="lvl-{{ h.level }}"><a href="#{{ h.id }}">{{ h.name }}</a></li>{% endfor %}</ol>
-  </nav>
+  <p class="toc-title print-only">contents</p>
+  <details class="toc-wrap" open>
+    <summary><span class="toc-label">contents</span> <em>{{ post.toc|length }}</em></summary>
+    <nav class="toc" aria-label="Table of contents">
+      <ol>{% for h in post.toc %}<li class="lvl-{{ h.level }}"><a href="#{{ h.id }}">{{ h.name }}</a></li>{% endfor %}</ol>
+    </nav>
+  </details>
   {% endif %}
 
   <div class="prose">{{ post.html|safe }}</div>

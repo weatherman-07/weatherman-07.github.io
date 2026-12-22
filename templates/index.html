@@ -18,7 +18,7 @@
     <a href="{{ u('/blogs/') }}">search all {{ total_posts }} →</a>
   </div>
   {% if posts %}
-  <ul class="rows">{% for p in posts %}{{ post_row(p) }}{% endfor %}</ul>
+  <ul class="rows">{% for p in posts %}{{ post_row(p, loop.index) }}{% endfor %}</ul>
   {% else %}
   <p class="muted">No blogs yet. Add a Markdown file to <code>content/posts/</code>.</p>
   {% endif %}
