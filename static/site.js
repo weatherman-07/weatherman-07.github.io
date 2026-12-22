@@ -311,7 +311,7 @@
     if (wandering) return;
     wandering = true; root.classList.add("game-open"); if (toast) toast.hidden = true;
     var done = function () { wandering = false; root.classList.remove("game-open"); };
-    gameLoad = gameLoad || Promise.all([import(base + "/assets/game.js"), fetch(base + "/posts.json").then(function (r) { return r.json(); }).catch(function () { return []; })]);
+    gameLoad = gameLoad || Promise.all([import(base + "/assets/game.js?v=" + (document.body.getAttribute("data-v") || "")), fetch(base + "/posts.json").then(function (r) { return r.json(); }).catch(function () { return []; })]);
     gameLoad.then(function (r) {
       return Promise.resolve(r[0].startGame({ posts: r[1], onClose: done })).then(function (g) {
         if (!g) { done(); note("this browser can't run WebGL, so no island for you"); }

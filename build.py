@@ -12,6 +12,7 @@ import datetime as dt
 import functools
 import html as html_lib
 import http.server
+import hashlib
 import json
 import os
 import re
@@ -295,7 +296,10 @@ def build(local: bool = False, port: int = 8000) -> None:
     )
     env.filters["date"] = lambda d, fmt="%d %b %Y": d.strftime(fmt)
     env.filters["rfc822"] = lambda d: format_datetime(dt.datetime(d.year, d.month, d.day, tzinfo=dt.timezone.utc))
+    # Cache-buster for the CSS/JS links: changes whenever those files change, so browsers never keep a stale copy after a deploy.
+    asset_v = hashlib.md5(b"".join(f.read_bytes() for f in sorted(STATIC.glob("*.[cj]s*")) if f.name in ("style.css", "site.js", "game.js"))).hexdigest()[:8]
     env.globals.update(
+        asset_v=asset_v,
         site=cfg,
         u=lambda path: f"{cfg['base_path']}{path}",
         now=dt.datetime.now(dt.timezone.utc),
