@@ -98,7 +98,7 @@
     };
     var play = function () {
       clearTimeout(timer);
-      if (!art || art.frames.length < 2 || calm || document.hidden) return;
+      if (!art || art.frames.length < 2 || calm || document.hidden || root.classList.contains("game-open")) return;
       timer = setTimeout(function () { frame++; paint(); play(); }, 1000 / (art.fps || 8));
     };
 
@@ -310,7 +310,8 @@
   function wander() {
     if (wandering) return;
     wandering = true; root.classList.add("game-open"); if (toast) toast.hidden = true;
-    var done = function () { wandering = false; root.classList.remove("game-open"); };
+    if (vid && !vid.paused) vid.pause();                          // nothing behind the game should keep animating
+    var done = function () { wandering = false; root.classList.remove("game-open"); if (vid && vid.paused && !calm) vid.play().catch(function () {}); document.dispatchEvent(new Event("visibilitychange")); };
     gameLoad = gameLoad || Promise.all([import(base + "/assets/game.js?v=" + (document.body.getAttribute("data-v") || "")), fetch(base + "/posts.json").then(function (r) { return r.json(); }).catch(function () { return []; })]);
     gameLoad.then(function (r) {
       return Promise.resolve(r[0].startGame({ posts: r[1], onClose: done })).then(function (g) {

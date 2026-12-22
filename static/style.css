@@ -555,6 +555,7 @@ html[data-rain="storm"] .rain-btn svg { fill: var(--on-accent); }
 
 /* ---- Easter egg: 3D game (source in tools/game, bundled to static/game.js; its own CSS is injected by the bundle) ---- */
 html.game-open { overflow: hidden; }
+html.game-open body::before, html.game-open body::after { display: none; }
 .lostlink { margin: 1.6rem 0 0; }
 .linkbtn { font: inherit; font-size: .8rem; color: var(--ash); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
 .linkbtn:hover { color: var(--accent); }
