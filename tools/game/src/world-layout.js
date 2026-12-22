@@ -14,6 +14,9 @@ export const riverZ = (x) => RIVER.z0 + RIVER.a1 * Math.cos(x * RIVER.k1) + RIVE
 export const riverHalfW = (x) => 6.4 - 2.0 * Math.exp(-(((x + 84) / 13) ** 2)) - 1.5 * Math.exp(-(((x - 47) / 11) ** 2)) + 1.0 * Math.exp(-(((x - 125) / 28) ** 2));
 export const riverDist = (x, z) => { const s = (riverZ(x + 0.5) - riverZ(x - 0.5)); return Math.abs(z - riverZ(x)) / Math.sqrt(1 + s * s); };
 
+// the boxing arena (arena.js): a flat meadow south of the river, kept clear of plants, people and props
+export const ARENA = { x: -50, z: 66, r: 18 };
+
 // ---- landmarks (centre x,z; y is the ground level of the plateau they stand on) ----
 export const L = {
   spawn: { x: 0, z: 90, yaw: 0, y: 4.6 },

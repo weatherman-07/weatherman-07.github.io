@@ -6,6 +6,7 @@ import { rig, compile } from "./life-kit.js";
 import { buildHuman, humanPalette, poseHuman, HJ } from "./life-human.js";
 import { makeAgent, groundUpdate, senseCar, startDodge, followRun, assignRun, lookAtCar, startBump, updateBump, applyRoot, offsetStep, rejoinRun, pickTarget, wanderStep } from "./life-agent.js";
 import { clamp, damp, dampAng, angDiff, yawOf, TAU } from "./life-util.js";
+import { CAMEOS } from "./life-cameos.js";
 
 // ------------------------------------------------------------------------------------------------ dialogue
 export const GENERIC_LINES = {
@@ -63,10 +64,11 @@ function makePerson(env, key, x, z, yaw, o = {}) {
   if (key === "chaiwala") Object.assign(pal, { top: 0xe9e2cc, trim: 0xc2271a, turban: 0xefe9d6, sleeve: 0xe9e2cc });
   if (key === "kid") Object.assign(pal, { top: rng.pick([0xffd60a, 0xe53935, 0x2c5be0, 0x16a34a, 0xff8a1f]), bottom: rng.pick([0x2c3e8a, 0x1b1b1b, 0xc2271a, 0x6a4a2a]), sleeve: undefined });
   if (key === "kid") pal.sleeve = pal.top;
+  if (def.palette) Object.assign(pal, def.palette);
   const pup = env.kit.spawn(spec, pal);
-  const scale = (o.scale || 1) * (def.kid ? 0.74 : 1.22 + rng.range(-0.05, 0.07));
+  const scale = (o.scale || 1) * (def.scale || 1) * (def.kid ? 0.74 : 1.22 + rng.range(-0.05, 0.07));
   const a = makeAgent(env, def, pup, x, z, yaw, scale);
-  a.hold = def.opts.hold; a.kid = !!def.kid; a.seated = !!def.opts.seated; a.bike = !!def.opts.bike; a.crouch = 0; a.work = def.work ? 1 : 0; a.waving = 0; a.wave = false; a.t0 = rng.f() * 20; a.stars = true;
+  a.hold = def.poseHold || def.opts.hold; a.kid = !!def.kid; a.seated = !!def.opts.seated; a.bike = !!def.opts.bike; a.crouch = 0; a.work = def.work ? 1 : 0; a.waving = 0; a.wave = false; a.t0 = rng.f() * 20; a.stars = true;
   a.sm = new Float32Array(spec.restRot); a.wheel = 0; a.kickT = 0; a.react = null; a.after = "walk"; a.pourAmt = 0; a.ringT = 3 + rng.f() * 6; a.nameIdx = o.idx || 0;
   a.stepSnd = 0; a.hx0 = x; a.hz0 = z; a.yawHome = yaw;
   a.reactT = rng.chance(key.indexOf("devotee") === 0 ? 0.4 : 0.14) ? 0.22 + rng.f() * 0.25 : def.kid ? 1.2 + rng.f() * 0.5 : key === "elder" ? 0.6 + rng.f() * 0.3 : 0.7 + rng.f() * 0.9;   // some are lost in thought and notice the car late
@@ -108,14 +110,14 @@ function post(a, env, dt, lookRange = 24) {
   if (a.state === "walk" || a.state === "idle" || a.state === "watch" || a.state === "work" || a.state === "pray" || a.state === "play" || a.state === "sit") lookAtCar(a, env, dt, lookRange); else a.look = damp(a.look, 0, 6, dt);
 }
 function render(a, env, dt) {
-  poseHuman(a, env, dt); applyRoot(a);
+  poseHuman(a, env, dt); if (a.def.pose) a.def.pose(a, a.pup.rot, dt); applyRoot(a);
   if (a.bike) { const n = a.pup.spec.names, rot = a.pup.rot; rot[n.wheelF * 3] = a.wheel; rot[n.wheelR * 3] = a.wheel; rot[n.crank * 3] = a.ph * 1.6; rot[n.bars * 3 + 1] = a.look * 0.25; }
   a.pup.write();
 }
 const facingCar = (a) => Math.abs(angDiff(yawOf(-a.rx, -a.rz), a.yaw)) < 2.0;
 function enterWatch(a, env) {
   a.state = "watch"; a.st = 2.4 + env.rng.f() * 1.6; a.wave = env.rng.chance(0.7); a.waveT = 16 + env.rng.f() * 12;
-  if (env.rng.chance(0.7)) env.sayKey(a, "wave", "say");
+  if (a.def.chatty || env.rng.chance(0.7)) env.sayKey(a, "wave", "say");
   if (a.def.kid && env.rng.chance(0.6)) env.sound("laugh", a);
 }
 // after being knocked about, the stall holders / kids / devotees stroll back to their post; true when they have arrived
@@ -156,7 +158,7 @@ function thinkWalker(a, env, dt) {
         if (def.kid && a.chaseCool <= 0 && a.dCar < 11 && car.sp > 1.5 && car.sp < 10) { a.state = "chase"; a.st = 3 + env.rng.f() * 2.5; a.chaseCool = 16 + env.rng.f() * 12; env.sayKey(a, "wave", "shout"); env.sound("laugh", a); }
         else if (a.dCar < 14 && car.sp < 7 && a.waveT <= 0 && facingCar(a) && !def.bike) enterWatch(a, env);
         else if (a.st <= 0) { if (def.pauses && env.rng.chance(0.7)) { a.state = "idle"; a.st = 2 + env.rng.f() * 5; } else a.st = 6 + env.rng.f() * 10; }
-        if (a.talk <= 0) { a.talk = 14 + env.rng.f() * 20; if (a.dCar < 30 && env.rng.chance(0.25)) env.sayKey(a, "joke", "joke"); }
+        if (a.talk <= 0 && !def.chatty) { a.talk = 14 + env.rng.f() * 20; if (a.dCar < 30 && env.rng.chance(0.25)) env.sayKey(a, "joke", "joke"); }
       }
       break;
     }
@@ -203,6 +205,9 @@ function thinkWalker(a, env, dt) {
     }
     default: a.state = "walk";
   }
+  // cameos speak up whenever you are around, whether walking, standing or watching; a refused bubble is retried soon
+  if (def.chatty && a.talk <= 0 && !a.threat && (a.state === "walk" || a.state === "idle" || a.state === "watch"))
+    a.talk = a.dCar < 24 && env.sayKey(a, "joke", "say") ? 6 + env.rng.f() * 4 : 1;
   post(a, env, dt, a.state === "walk" ? 24 : 30);
 }
 
@@ -377,6 +382,19 @@ export function spawnPeople(env) {
   } catch (e) { console.error("[life] ghat", e); }
   // ---- kids playing ball
   try { spawnBallGame(env, out, used); } catch (e) { console.error("[life] ball game", e); }
+  // ---- cameo characters: ordinary walkers on the path network, one of each
+  for (const c of CAMEOS) {
+    try {
+      DEFS[c.id] = c.def;
+      const before = out.length;
+      for (const gap of [12, 6, 2]) { if (out.length === before) place(c.id, 1, { gap }); }
+      if (out.length > before && c.create) {
+        const fx = c.create(env, out[before]);
+        if (fx && fx.update) env.hooks.push(fx.update);
+        if (fx && fx.dispose) env.disposers.push(fx.dispose);
+      }
+    } catch (e) { console.error("[life] cameo " + c.id, e); }
+  }
   return out;
 }
 
