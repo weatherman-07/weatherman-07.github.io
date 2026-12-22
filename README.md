@@ -127,3 +127,20 @@ original images/videos in `art-src/` stay local (git-ignored). `requirements-med
   (GitHub Settings → Emails shows the address; tick "Keep my email addresses private" and "Block command line pushes that expose my email").
 - Strip metadata from any images you add (EXIF location, device), and avoid usernames or paths in screenshots.
 - Redact tokens, cookies, internal hostnames and customer data in write-ups, and confirm the vendor's disclosure timeline before publishing.
+
+## Easter egg: Rain World (3D game)
+
+A hidden drivable 3D temple valley: you drive an auto-rickshaw, each writeup is a glowing zone, finding them all ends the storm.
+Open it with the Konami code (up up down down left right left right b a), the "wander the storm" link on the 404 page, or `/#wander`.
+
+The source is in [`tools/game/`](tools/game) (three.js + Rapier physics, all procedural, no asset files). It is bundled by esbuild into
+`static/game.js`, which is loaded only when the game is opened. Because CI only runs Python, **commit the built bundle**:
+
+```bash
+cd tools/game
+npm install
+npm run build          # minified, writes ../../static/game.js (run this before committing)
+npm run build -- --dev # unminified while developing; `npm run watch` rebuilds on save
+```
+
+Architecture and per-module contracts are in [`tools/game/CONTRACT.md`](tools/game/CONTRACT.md). Third-party: three.js (MIT), Rapier (Apache-2.0).
