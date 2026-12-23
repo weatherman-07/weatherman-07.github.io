@@ -407,6 +407,17 @@ function thinkMonkey(a, env, dt) {
   a.ph += (a.state === "leap" ? 12 : 3) * dt;
   a.gy = a.py;
 }
+// The two fight stages and the two colossus plinths of the Ramlila maidan belong to the show: no monkey perches on them (or on their stairs).
+function onStage(env, x, z) {
+  const A = env.arena; if (!A) return false;
+  let list = env.offLimits; if (!list) {
+    list = env.offLimits = [];
+    for (const st of A.stages || []) list.push({ x: st.x, z: st.z, r2: 13 * 13 });
+    for (const k of [A.ravana, A.ram]) if (k && !(A.stages && A.stages.some((st) => st.x === k.x && st.z === k.z))) list.push({ x: k.x, z: k.z, r2: 18 * 18 });
+  }
+  for (const o of list) if ((x - o.x) ** 2 + (z - o.z) ** 2 < o.r2) return true;
+  return false;
+}
 // choose a perch to hop to: random neighbour, or (fleeing) the one farthest from the car
 function hopTo(a, env, flee) {
   const nav = env.nav, list = a.tmpList || (a.tmpList = []);
@@ -414,7 +425,7 @@ function hopTo(a, env, flee) {
   let best = -1, bs = -1e9;
   const car = env.car;
   for (const i of list) {
-    const p = nav.perches[i]; if (i === a.perch) continue;
+    const p = nav.perches[i]; if (i === a.perch || onStage(env, p.x, p.z)) continue;
     const dx = p.x - a.px, dz = p.z - a.pz, d = Math.hypot(dx, dz), dy = p.y - a.py; if (d < 1.6 || dy > 3.0 || dy < -5) continue;
     if (env.perchBusy.has(i)) continue;
     let sc = Math.random() * 2;
@@ -608,7 +619,7 @@ export function spawnAnimals(env) {
   // ---- monkeys on wall tops: troops near the densest clusters of perches
   const monSpec = spec("monkey", buildMonkey);
   if (nav.perches.length >= 4) {
-    const cand = nav.perches.map((p, i) => ({ p, i })).filter((c) => c.p.h > 1.2 && c.p.h < 9 && Math.hypot(c.p.x - env.spawn.x, c.p.z - env.spawn.z) > 25);
+    const cand = nav.perches.map((p, i) => ({ p, i })).filter((c) => c.p.h > 1.2 && c.p.h < 9 && Math.hypot(c.p.x - env.spawn.x, c.p.z - env.spawn.z) > 25 && !onStage(env, c.p.x, c.p.z));
     const tmp = [];
     const dens = cand.map((c) => { nav.perchNear(c.p.x, c.p.z, 9, tmp, 0.8, 12); return tmp.length; });
     const order = cand.map((c, k) => k).sort((a, b) => dens[b] - dens[a]);
@@ -621,7 +632,8 @@ export function spawnAnimals(env) {
       const pick = tmp.slice(); rng.shuffle(pick);
       for (const pi of pick) {
         if (placed >= nm || env.perchBusy.has(pi)) continue;
-        const p = nav.perches[pi], lang = (troops.length + placed) % 3 !== 0;
+        const p = nav.perches[pi]; if (onStage(env, p.x, p.z)) continue;
+        const lang = (troops.length + placed) % 3 !== 0;
         const a = makeAnimal(env, "monkey", p.x, p.z, yawRand(), lang ? 1.25 : 1.1, monSpec, lang ? LANGUR : MACAQUE);
         a.y = p.y; a.gy = p.y; a.px = p.x; a.py = p.y; a.pz = p.z; a.perch = pi; env.perchBusy.set(pi, a); a.state = "sit"; a.st = 1 + rng.f() * 6; a.actT = rng.f() * 3; a.x0 = p.x; a.z0 = p.z; out.push(a); placed++;
         if (placed % 3 === 0) break;

@@ -1,5 +1,5 @@
-// The cast of the arena: the two fighters (the same toy caricatures that walk the streets, plus gloves), their corner
-// advisors, a referee, the crowd and a four-armed Vishnu. Built with the life module's puppet kit; posed here.
+// The casts of the two stages: the two fighters (the same toy caricatures that walk the streets, plus gloves), their corner
+// advisors, a referee and a four-armed Vishnu for Modi vs Rahul; the Mathura company for Krishna vs Kamsa. Built with the life module's puppet kit; posed here.
 // Held items (towels, stools, the mega slap palm...) are not part of the puppets: they come from the props module.
 import { createKit } from "./life-kit.js";
 import { buildHuman, humanPalette, HJ } from "./life-human.js";
@@ -10,6 +10,8 @@ import { spawnMathura } from "./arena-mathura-cast.js";
 const I = HJ;
 const [MODI, RAHUL] = netas;
 const PI = Math.PI;
+/** every cast member is this much bigger than the owner's colosseum version: on a plinth the whole show is seen from the avenue, so the toys are chunkier */
+export const ACTOR_K = 1.2;
 
 // The street rig has one straight piece per leg. The named cast get a knee (knL / knR) so they can sit, kneel and dance:
 // the leg is split in two and whatever hung low on it (shoe, sole) moves down to the shin.
@@ -294,62 +296,42 @@ function vishnuExtra(p) {
   G(handR, "tor", [0, -0.045, 0.028], [0.05, 0.012, 0.05], [PI / 2, 0, 0], "gold*1.3"); E(handR, "sph", [0, -0.045, 0.027], [0.022, 0.022, 0.012], null, "ruby*1.8");
 }
 
-// ------------------------------------------------------------------------------------------------ crowd
-// an arena crowd: some in togas, some wearing laurel wreaths
-function laurel({ M, head }) {
-  M(head, "tor", [0, 0.292, 0.005], [0.375, 0.035, 0.375], [0.14, 0, 0], "laurel*0.8");
-  for (let k = 0; k < 10; k++) {
-    const a = (k / 10) * PI * 2 + 0.31;
-    M(head, "sph", [Math.sin(a) * 0.176, 0.298 + Math.cos(a) * 0.025, -Math.cos(a) * 0.176], [0.09, 0.05, 0.034], [0, -a, 0.45], k & 1 ? "laurel" : "laurel*1.25");
-  }
-}
-function toga({ b, M, torso }) {
-  b.parts = b.parts.filter((p) => !(p.j === torso && p.color === "trim*0.85"));     // the robe's straight band: a toga drapes diagonally
-  M(torso, "box", [0.015, 0.3, -0.138], [0.11, 0.68, 0.04], [0, 0, -0.55], "trim");
-  M(torso, "box", [0.015, 0.3, 0.138], [0.11, 0.68, 0.04], [0, 0, -0.55], "trim");
-}
-
 const fighterPalette = (def, more) => Object.assign(humanPalette(makeRng(5), {}), def.palette, more);
 
-export function createCast(ctx) {
-  const kit = createKit(ctx), rng = makeRng(20261223);
-  const actor = (spec, pal, scale) => ({ pup: kit.spawn(spec, pal), scale, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, sq: 0, pose: "idle", t: rng.f() * 10, sm: null, hy: 0, seed: rng.f() * 6 });
+// One cast per stage, each with its own puppet kit (one instanced mesh per shape, so a cast costs a few dozen draw calls and only while
+// its stage is near and on screen). kind "neta": the two fighters, their advisors, the referee and Vishnu; kind "mathura": the whole
+// Mathura company (Krishna, Balarama, Kamsa, the wrestlers, the elders) and Vishnu for the glimpse of the four-armed form.
+export function createCast(ctx, kind) {
+  const kit = createKit(ctx), rng = makeRng(kind === "neta" ? 20261223 : 20261224);
+  kit.group.name = "arena-cast-" + kind;
+  const actor = (spec, pal, scale) => ({ pup: kit.spawn(spec, pal), scale: scale * ACTOR_K, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, sq: 0, pose: "idle", t: rng.f() * 10, sm: null, hy: 0, seed: rng.f() * 6 });
 
-  const modi = actor(buildHuman({ outfit: "kurta", hair: "short", extra: legged(modiExtra) }), fighterPalette(MODI.def, { glove: 0xff7a00, glow: 0xffffff }), 2.1);
-  const rahul = actor(buildHuman({ outfit: "tee", hair: "short", extra: legged(rahulExtra) }), fighterPalette(RAHUL.def, { glove: 0x1f6fe0 }), 2.1);
-  const amit = actor(buildHuman({ outfit: "kurta", hair: "none", extra: legged(amitExtra) }), Object.assign(humanPalette(makeRng(7), {}), {
-    skin: 0xdba27c, arm: 0xf6f3ea, sleeve: 0xf6f3ea, top: 0xf6f3ea, legs: 0xf1ede2, foot: 0x3a2416, hair: 0xbdbab3, beard: 0xdedcd5, brow: 0x7d7973,
-    vest: 0x6e1c2c, stole: 0xff8a18, frame: 0x9aa3ae, lip: 0x8a4a3e, tika: 0xc2271a,
-  }), 1.9);
-  const sonia = actor(buildHuman({ outfit: "sari", hair: "short", extra: legged(soniaExtra) }), Object.assign(humanPalette(makeRng(11), { outfit: "sari" }), {
-    skin: 0xefc3a2, arm: 0xefc3a2, top: 0x7d1f30, sleeve: 0x7d1f30, bottom: 0xf1e4c4, legs: 0xe6d7b4, trim: 0x8a1c30, zari: 0xd9a63a, foot: 0x6a4028,
-    hair: 0x6d5c50, streak: 0xa39488, brow: 0x56463c, lip: 0xa8495a,
-  }), 1.9);
   const vishnu = actor(buildHuman({ outfit: "dhoti", hair: "long", extra: vishnuExtra }), Object.assign(humanPalette(makeRng(9), { outfit: "dhoti", bare: true, skin: 0x4a86e0 }), {
     hair: 0x14100c, bottom: 0xffc400, border: 0xd0142c, gold: 0xecb33a, ruby: 0xd0102c, emerald: 0x0fae5c, sapphire: 0x2456e8, pearl: 0xfff4dc, lip: 0xc0506a,
     garland: 0xff8a1a, flowerW: 0xfff6e6, flowerR: 0xe0243c, leaf: 0x239247, scarf: 0xd81e5b, lotus: 0xf25c9c, lotusIn: 0xffb6d2, pod: 0xffd23a, conch: 0xfff5e4, shell: 0xf0b49c, flame: 0xffd060,
   }), 2.1);
-  const ref = actor(buildHuman({ outfit: "tee", hair: "short", stache: true, extra: legged(refExtra) }), humanPalette(makeRng(3), { legs: 0x17171c, shoes: 0x111111, cloth: 0xf2f2ee, skin: 0xa06c46 }), 1.75);
-
-  const crowd = [];
-  const outfits = ["kurta", "sari", "tee", "kurta", "sari", "shorts"];
-  const sashes = [0xa3152c, 0x6a2a9a, 0xd9a02a, 0x1f55b0];
-  for (let i = 0; i < 76; i++) {
-    const roman = i % 3 === 0, wreath = roman || i % 7 === 2;
-    const outfit = roman ? "robe" : outfits[(i + rng.int(0, 5)) % outfits.length], kid = rng.chance(0.16);
-    const o = { outfit, hair: outfit === "sari" ? "bun" : "short", hat: !wreath && outfit !== "sari" && rng.chance(0.2) ? (rng.chance(0.5) ? "turban" : "cap") : "none", bindi: outfit === "sari", stache: outfit !== "sari" && !kid && rng.chance(0.3) };
-    if (wreath) o.extra = roman ? (p) => { toga(p); laurel(p); } : laurel;
-    const pal = humanPalette(rng, o);
-    pal.laurel = i % 5 === 0 ? 0xe3b23a : 0x3f9440;
-    if (roman) { pal.top = pal.sleeve = 0xf3ecda; pal.bottom = 0xefe6d0; pal.trim = sashes[(i / 3) % 4]; }
-    const a = actor(buildHuman(o), pal, kid ? 1.0 : 1.4 + rng.range(-0.07, 0.09));
-    a.pose = "watch"; crowd.push(a);
+  const out = { kit, vishnu };
+  if (kind === "neta") {
+    out.modi = actor(buildHuman({ outfit: "kurta", hair: "short", extra: legged(modiExtra) }), fighterPalette(MODI.def, { glove: 0xff7a00, glow: 0xffffff }), 2.1);
+    out.rahul = actor(buildHuman({ outfit: "tee", hair: "short", extra: legged(rahulExtra) }), fighterPalette(RAHUL.def, { glove: 0x1f6fe0 }), 2.1);
+    out.amit = actor(buildHuman({ outfit: "kurta", hair: "none", extra: legged(amitExtra) }), Object.assign(humanPalette(makeRng(7), {}), {
+      skin: 0xdba27c, arm: 0xf6f3ea, sleeve: 0xf6f3ea, top: 0xf6f3ea, legs: 0xf1ede2, foot: 0x3a2416, hair: 0xbdbab3, beard: 0xdedcd5, brow: 0x7d7973,
+      vest: 0x6e1c2c, stole: 0xff8a18, frame: 0x9aa3ae, lip: 0x8a4a3e, tika: 0xc2271a,
+    }), 1.9);
+    out.sonia = actor(buildHuman({ outfit: "sari", hair: "short", extra: legged(soniaExtra) }), Object.assign(humanPalette(makeRng(11), { outfit: "sari" }), {
+      skin: 0xefc3a2, arm: 0xefc3a2, top: 0x7d1f30, sleeve: 0x7d1f30, bottom: 0xf1e4c4, legs: 0xe6d7b4, trim: 0x8a1c30, zari: 0xd9a63a, foot: 0x6a4028,
+      hair: 0x6d5c50, streak: 0xa39488, brow: 0x56463c, lip: 0xa8495a,
+    }), 1.9);
+    out.ref = actor(buildHuman({ outfit: "tee", hair: "short", stache: true, extra: legged(refExtra) }), humanPalette(makeRng(3), { legs: 0x17171c, shoes: 0x111111, cloth: 0xf2f2ee, skin: 0xa06c46 }), 1.75);
+    out.list = [out.modi, out.rahul, out.ref, vishnu, out.amit, out.sonia];
+  } else {
+    out.mathura = spawnMathura(actor, legged);
+    out.list = [vishnu, ...out.mathura.list];
   }
-  const mathura = spawnMathura(actor, legged);
   kit.finalize();
-  modi.pup.setTag("glow", false);
-  for (const a of [vishnu, amit, sonia, modi, rahul, ref, ...mathura.list]) a.pup.hide();   // shown by their first animate()
-  return { kit, modi, rahul, vishnu, ref, crowd, amit, sonia, mathura };
+  if (out.modi) out.modi.pup.setTag("glow", false);
+  for (const a of out.list) a.pup.hide();                           // shown by their first animate()
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------------ posing

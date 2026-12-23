@@ -145,8 +145,8 @@ export function createRam(ctx, shared, bin, opts = {}) {
   // inputs (set by the sequence): raise 0..1 (bow lifted to the chest), extend 0..1 (bow arm thrown out to the target), hand 0..3 (string hand: hip -> quiver ->
   // string -> full-draw anchor), loose: seconds since the release (-1 = not released), look 0..1 (head turns down the arrow)
   const fig = { kind: "ram", root, per, mat, nodes, height: 32, scale, tris, chest, head, awake: true, mirror: false,
-    pose: { raise: 0, extend: 0, hand: 0, look: 0, loose: -1 },
-    nock: new THREE.Vector3(), aimDir: new THREE.Vector3(1, 0, 0), grip: new THREE.Vector3(), tipU: new THREE.Vector3(), tipL: new THREE.Vector3(), drawAmt: 0, holding: false };
+    pose: { raise: 0, extend: 0, hand: 0, look: 0, loose: -1, drop: 0 },
+    nock: new THREE.Vector3(), hand: new THREE.Vector3(), aimDir: new THREE.Vector3(1, 0, 0), grip: new THREE.Vector3(), tipU: new THREE.Vector3(), tipL: new THREE.Vector3(), drawAmt: 0, holding: false };
   const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), E = new THREE.Vector3(), Tt = new THREE.Vector3(), pole = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
   const gripV = new THREE.Vector3(), nockV = new THREE.Vector3(), handV = new THREE.Vector3(), restStr = new THREE.Vector3(), tipU = new THREE.Vector3(), tipL = new THREE.Vector3(), anc = new THREE.Vector3();
   const READY = [6.8, 20.4, 2.5];                                                     // bow held up in front of the chest, string within reach of the right hand
@@ -171,6 +171,7 @@ export function createRam(ctx, shared, bin, opts = {}) {
     if (h < 1) lerp3(HAND_REST_R, RAM.quiver, ease(h), handV);
     else if (h < 2) { const u = ease(h - 1); lerp3(RAM.quiver, [READY[0] - RAM.braceK, READY[1], READY[2]], u, handV); }
     else lerp3([READY[0] - RAM.braceK, READY[1], READY[2]], RAM.anchor, easeOut(h - 2), handV);
+    if (P.drop > 0) lerp3([handV.x, handV.y, handV.z], HAND_REST_R, ease(P.drop), handV);
     handV.y -= CHEST_Y;
     const holding = h >= 1.8 && !lz;                                                    // the string rides in the hand from nocking until the release
     if (holding) nockV.copy(handV);
@@ -191,7 +192,7 @@ export function createRam(ctx, shared, bin, opts = {}) {
     setArm(armL, gripV, pole.set(0.1, -0.5, -0.8));
     setArm(armR, handV, pole.set(-1, 0.25, -0.35));
     root.updateMatrixWorld(true);
-    chest.localToWorld(fig.grip.copy(gripV)); chest.localToWorld(fig.nock.copy(nockV)); chest.localToWorld(fig.tipU.copy(tipU)); chest.localToWorld(fig.tipL.copy(tipL));
+    chest.localToWorld(fig.grip.copy(gripV)); chest.localToWorld(fig.nock.copy(nockV)); chest.localToWorld(fig.hand.copy(handV)); chest.localToWorld(fig.tipU.copy(tipU)); chest.localToWorld(fig.tipL.copy(tipL));
     fig.aimDir.subVectors(fig.grip, fig.nock).normalize();
     void anc;
   };

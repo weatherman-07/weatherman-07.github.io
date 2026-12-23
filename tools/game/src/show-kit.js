@@ -199,9 +199,10 @@ const FRAG_BODY = /* glsl */`
   if ( uBurn.w > 0.0 ) {
     float bd = distance( vShW, uBurn.xyz );
     float bu = smoothstep( uBurn.w + 2.0, uBurn.w - 3.0, bd + ( shn - 0.5 ) * 7.0 );
-    float crk = smoothstep( 0.5, 0.78, shN( vShW * 0.85 + vec3( 0.0, uTime * 0.4, 0.0 ) ) );
-    diffuseColor.rgb *= 1.0 - 0.74 * bu * uFire;
-    totalEmissiveRadiance += vec3( 1.0, 0.34, 0.05 ) * bu * uFire * ( 0.3 + 2.6 * crk );
+    float crk = smoothstep( 0.58, 0.8, shN( vShW * 1.5 + vec3( 0.0, uTime * 0.5, 0.0 ) ) );
+    float front = bu * ( 1.0 - bu ) * 4.0;
+    diffuseColor.rgb *= 1.0 - 0.86 * bu * uFire;
+    totalEmissiveRadiance += vec3( 1.0, 0.26, 0.03 ) * uFire * ( bu * ( 0.05 + 0.6 * crk ) + front * 0.9 );
   }
   vec3 shWN = inverseTransformDirection( normal, viewMatrix );
   float shFr = pow( 1.0 - saturate( dot( normalize( normal ), normalize( vViewPosition ) ) ), 2.2 );

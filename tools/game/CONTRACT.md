@@ -52,6 +52,7 @@ Wait for the overlay (`.game.on`) before sending key events, e.g. `window.dispat
 | **F: ui, input, camera** | `ui.js`, `ui-*.js`, `input.js`, `camera.js`, `game.css` |
 | **G: life (pedestrians + animals + pandits)** | `life.js`, `life-*.js` |
 | **H: show (Ramlila: colossal Ravana + Ram, arrow, fireworks)** | `show.js`, `show-*.js` |
+| **I: arena (the two story fights on the plinths)** | `arena.js`, `arena-*.js`, `life-cameo*.js` (+ the arena lines in `main.js`, and monkey perch exclusion in `life-animals.js`) |
 | integrator (main session) | `main.js`, `config.js`, `events.js`, `progress.js`, this file |
 
 ## Conventions
@@ -249,3 +250,12 @@ The writeup zones must no longer look like glowing flower discs. At each zone a 
 
 ### Hold F
 `clock.fast` is set by input while F is held (a day in about 20 s); `clock.lapsing` is true while fast-forwarding or time-lapsing, so UI/audio treat both alike.
+
+## Additions (round 5): the story fights on the two plinths
+
+The owner's backup game (now merged from origin/main) has a gladiator **colosseum** (`arena.js`, `arena-*.js`) with two scripted slapstick matches: *Modi vs Rahul* (`neta`, cartoon comedy brawl with corner advisors) and *Krishna vs Kamsa* (`mathura`, from Bhagavata Purana 10.42-44 with invented dialogue). Its ring constant is now `COLOSSEUM` in world-layout.js (it used to be called `ARENA`, which clashes with the Ramlila maidan's `ARENA`).
+Decision: **both plinths of the Ramlila maidan become fight stages at the same time**: the **west plinth hosts Modi vs Rahul, the east plinth hosts Krishna vs Kamsa** (each plays its own match continuously, one bout after another, as in the backup). The monkeys that used to scuffle on the plinths are gone from there. The **Ravana and Ram colossi move to new, taller plinths at the two ends of the maidan** so the arrow flies over the whole field; world (B) provides them, show (H) stands the figures on them.
+* `world.arena` gains `stages: [{id:"neta", x, z, yaw, top, w, d}, {id:"mathura", ...}]` (the plinth tops, `yaw` = car-forward convention, facing the avenue), and `ravana` / `ram` now point at the NEW colossus plinths (x, z, yaw, top).
+* The old meadow colosseum (`COLOSSEUM`) is removed (its foliage clearing and keepOut too).
+* The arena module exposes `ctx.arena = { update(dt), frame(dt), stages: [...], leave(), dispose() }` where each stage can also be addressed by id; ringside camera: when the player parks within ~22 m of a stage the camera goes ringside (as in the backup), leaving on drive-away or X; with two stages the nearest wins.
+* All political comedy stays affectionate slapstick; keep the scripts and dialogue as the owner wrote them (only staging/visual/engineering changes are in scope). Note for the record: the backup resolves the neta bouts with a fixed 75% / 25% weighting (`MODI_ODDS`); keep it as a clearly named constant at the top of the file and do not change its value.

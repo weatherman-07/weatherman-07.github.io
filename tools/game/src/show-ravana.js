@@ -273,7 +273,7 @@ export function createRavana(ctx, shared, bin, opts = {}) {
   const baseH = crownTop, scale = 32 / baseH;
   root.scale.setScalar(scale); per.uHeight.value = 32; per.uBase.value = 0;
   const fig = {
-    kind: "ravana", root, per, mat, nodes, heads, arms, height: 32, scale, tris, chest, neck, spine, hidden: 0,
+    kind: "ravana", root, per, mat, nodes, heads, arms, height: 32, scale, tris, chest, neck, spine, hidden: 0, crownY: crownTop,
     anchors: { chest: new THREE.Vector3(0, 15.3, 3.4), base: new THREE.Vector3(0, 1, 0) },
     react: 0,          // 0..1 how shaken he is (set by the sequence)
     recoil: 0,         // lean back

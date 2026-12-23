@@ -70,20 +70,21 @@ void main() {
 const FLAME_F = /* glsl */`${COMMON}
 uniform float uGain; varying vec2 vUv; varying float vU, vSeed, vHeat;
 void main() {
-  float y = vUv.y;
-  float n = nz( vec2( vUv.x * 1.7 + vSeed * 17.0, y * 2.3 - uTime * ( 2.4 + vSeed * 1.3 ) ) );
-  float n2 = nz( vec2( vUv.x * 3.9 - vSeed * 5.0, y * 5.0 - uTime * 4.3 ) );
-  float wob = ( ( n - 0.5 ) * 0.75 + ( n2 - 0.5 ) * 0.28 ) * y;
-  float hw = ( 1.0 - pow( y, 1.35 ) ) * ( 0.95 - 0.35 * y );
-  float dx = abs( vUv.x - wob ) / max( hw, 0.03 );
-  float body = ( 1.0 - smoothstep( 0.45, 1.0, dx ) ) * ( 1.0 - smoothstep( 0.82, 1.0, y + ( n2 - 0.5 ) * 0.3 ) );
-  float heat = body * ( 1.0 - y * 0.8 ) * ( 0.62 + 0.65 * n ) * vHeat;
-  vec3 c = mix( vec3( 0.55, 0.04, 0.01 ), vec3( 1.0, 0.36, 0.05 ), smoothstep( 0.08, 0.5, heat ) );
-  c = mix( c, vec3( 1.0, 0.78, 0.25 ), smoothstep( 0.42, 0.9, heat ) );
-  c = mix( c, vec3( 1.0, 0.97, 0.85 ), smoothstep( 0.9, 1.35, heat ) );
-  float a = clamp( heat * 1.5, 0.0, 1.0 ) * smoothstep( 0.0, 0.12, vU ) * ( 1.0 - smoothstep( 0.6, 1.0, vU ) );
+  float y = vUv.y, t = uTime * ( 1.5 + vSeed * 0.9 );
+  float n1 = nz( vec2( vUv.x * 2.2 + vSeed * 17.0, y * 2.0 - t * 1.7 ) );
+  float n2 = nz( vec2( vUv.x * 4.7 - vSeed * 5.0, y * 4.4 - t * 3.3 ) );
+  float wob = ( ( n1 - 0.5 ) * 0.9 + ( n2 - 0.5 ) * 0.35 ) * ( 0.15 + y );
+  float hw = ( 1.0 - pow( y, 1.2 ) ) * ( 0.64 - 0.24 * y );
+  float dx = abs( vUv.x - wob ) / max( hw, 0.02 );
+  float erode = ( n2 - 0.5 ) * 0.6 + ( n1 - 0.5 ) * 0.3;
+  float body = ( 1.0 - smoothstep( 0.3, 0.95, dx + erode * ( 0.4 + y ) ) ) * ( 1.0 - smoothstep( 0.55, 1.0, y + erode * 0.4 ) );
+  float heat = body * ( 1.0 - 0.72 * y ) * ( 0.7 + 0.5 * n1 ) * vHeat * 0.78;
+  vec3 c = mix( vec3( 0.5, 0.03, 0.0 ), vec3( 1.0, 0.27, 0.03 ), smoothstep( 0.04, 0.4, heat ) );
+  c = mix( c, vec3( 1.0, 0.6, 0.1 ), smoothstep( 0.34, 0.74, heat ) );
+  c = mix( c, vec3( 1.0, 0.9, 0.55 ), smoothstep( 0.74, 1.05, heat ) );
+  float a = clamp( heat * 1.8, 0.0, 1.0 ) * smoothstep( 0.0, 0.12, vU ) * ( 1.0 - smoothstep( 0.6, 1.0, vU ) );
   if ( a < 0.01 ) discard;
-  gl_FragColor = vec4( c * a * 2.2 * uGain, 1.0 );
+  gl_FragColor = vec4( c * a * uGain, 1.0 );
 }`;
 
 // ---------------------------------------------------------------- smoke: aA xyz+t0, aB vel+life, aC size,seed,alpha,lit, aD drag,buoy
@@ -141,7 +142,7 @@ class Pool {
     for (let i = 0; i < nAttr; i++) { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); this.A.push(a); this.geo.setAttribute(names[i], a); }
     for (let i = 0; i < cap; i++) this.A[0].array[i * 4 + 3] = 1e9;           // t0 in the far future: invisible
     this.geo.instanceCount = cap; this.end = new Float32Array(cap);
-    this.mat = new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: frag, transparent: true, blending: o.blending, depthWrite: false, depthTest: true, fog: false, toneMapped: false });
+    this.mat = new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: frag, transparent: true, blending: o.blending, depthWrite: false, depthTest: true, fog: false, toneMapped: false, side: THREE.DoubleSide });
     this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = o.order; this.mesh.name = "show-" + name; this.mesh.visible = false; scene.add(this.mesh);
     this.scene = scene;
   }
@@ -165,16 +166,19 @@ class Pool {
 
 export function createParts(ctx, level = "high") {
   const T = { high: 1, medium: 0.68, low: 0.42 }[level] || 1;
-  const U = { uTime: { value: 0 }, uGain: { value: 1 }, uPx: { value: 0.0034 }, uDay: { value: 0 } };
+  const U = { uTime: { value: 0 }, uGain: { value: 1 }, uPx: { value: 0.0046 }, uDay: { value: 0 } };
   const sc = ctx.scene;
   const spark = new Pool(sc, "sparks", Math.round(6000 * T), 5, SPARK_V, SPARK_F, U, { yFrom: 0, blending: THREE.AdditiveBlending, order: 13 });
   const flame = new Pool(sc, "flames", Math.round(460 * T), 4, FLAME_V, FLAME_F, U, { yFrom: 0, blending: THREE.AdditiveBlending, order: 12 });
   const smoke = new Pool(sc, "smoke", Math.round(280 * T), 4, SMOKE_V, SMOKE_F, U, { yFrom: -1, blending: THREE.NormalBlending, order: 9 });
   const flash = new Pool(sc, "flashes", Math.round(220 * T), 3, FLASH_V, FLASH_F, U, { yFrom: -1, blending: THREE.AdditiveBlending, order: 11 });
   const pools = [spark, flame, smoke, flash];
+  const LF = { high: 1, medium: 0.7, low: 0.45 }, made = LF[level] || 1;
   const col = new THREE.Color();
   const api = {
     U, pools, time: 0, scale: T,
+    // emission scale: the creation-time pool size, further reduced if adaptive quality has dropped a tier since (never boosted)
+    get amount() { const now = LF[(ctx.quality && ctx.quality.level) || level] || made; return T * Math.min(1, now / made) * (ctx.calm ? 0.6 : 1); },
     // streak: pos, t0 (absolute show time), vel, life, colour (rgb, HDR ok), size (m), drag, gravity (m/s2 down, negative = up), trail (s), seed, twinkle (Hz, 0 = none), fadePow
     spark(x, y, z, t0, vx, vy, vz, life, r, g, b, size, drag, grav, trail, seed, tw = 0, fadePow = 1.2) {
       const i = spark.slot(t0, life); if (i < 0) return;
@@ -207,6 +211,8 @@ export function createParts(ctx, level = "high") {
       api.time += dt; U.uTime.value = api.time;
       for (const p of pools) { p.now = api.time; p.flush(); p.sleep(); }
     },
+    // full re-upload (after many CPU steps without a render in between, e.g. a debug seek)
+    flushAll() { for (const p of pools) { for (const a of p.A) { a.clearUpdateRanges(); a.needsUpdate = true; } p.dirtyLo = 1e9; p.dirtyHi = -1; p.sleep(); } },
     setNow(t) { api.time = t; U.uTime.value = t; for (const p of pools) p.now = t; },
     clear() { for (const p of pools) { p.end.fill(0); p.A[0].array.fill(0); for (let i = 0; i < p.cap; i++) p.A[0].array[i * 4 + 3] = 1e9; p.A[0].needsUpdate = true; p.maxEnd = 0; p.mesh.visible = false; } },
     live() { let n = 0; for (const p of pools) for (let i = 0; i < p.cap; i++) if (p.end[i] > api.time) n++; return n; },

@@ -6,7 +6,7 @@ import { TAU, rnd, pick, clamp, lerp, sstep, mulberry } from "./show-kit.js";
 
 export const PAL = { gold: 0xffb43c, red: 0xff2a3a, green: 0x2dff7a, blue: 0x2f7bff, violet: 0xa24bff, magenta: 0xff3cc8, cyan: 0x28e6ff, white: 0xfff0d8, orange: 0xff7a1c, lime: 0xb6ff2a, pink: 0xff7aa8 };
 const FEST = [PAL.red, PAL.gold, PAL.green, PAL.blue, PAL.magenta, PAL.orange, PAL.cyan, PAL.violet, PAL.white, PAL.lime];
-const HDR = 2.5;
+const HDR = 3.0;
 
 // closed-form position under linear drag k and gravity g (m/s2, down): the same maths as the shaders
 function posAt(p0, v0, dt, k, g, out) {
@@ -17,7 +17,7 @@ const _dir = [0, 0, 0];
 
 export function createFireworks(ctx, parts, hooks) {
   const rgb = [0, 0, 0], P0 = [0, 0, 0], V0 = [0, 0, 0], Q = [0, 0, 0], _v = new ctx.THREE.Vector3();
-  const qf = () => parts.scale * (ctx.calm ? 0.55 : 1);
+  const qf = () => parts.amount;
   const calm = () => !!ctx.calm;
   const col = (hex, k = HDR) => parts.hex(hex, k, rgb);
 
@@ -40,21 +40,21 @@ export function createFireworks(ctx, parts, hooks) {
   }
 
   const RECIPE = {
-    peony(c, x, y, z, t0, R) { sparkSphere(c[0], x, y, z, t0, { n: 170, R, k: 1.7, L: 2.5, g: 7, size: 0.42, trail: 0.24, jit: 0.06 }); sparkSphere(c[1] || PAL.white, x, y, z, t0, { n: 46, R: R * 0.42, k: 1.7, L: 2.3, g: 7, size: 0.3, trail: 0.16, jit: 0.1 }); },
-    chrysanthemum(c, x, y, z, t0, R) { sparkSphere(c[0], x, y, z, t0, { n: 150, R: R * 1.05, k: 1.5, L: 3.1, g: 8, size: 0.36, trail: 0.6, jit: 0.07, tw: 15, fade: 1.0 }); sparkSphere(c[1] || PAL.white, x, y, z, t0, { n: 36, R: R * 0.5, k: 1.7, L: 2.4, g: 7, size: 0.3, trail: 0.3, jit: 0.1 }); },
-    willow(c, x, y, z, t0, R) { sparkSphere(PAL.gold, x, y, z, t0, { n: 105, R: R * 0.7, k: 1.12, L: 4.6, g: 9.5, size: 0.5, trail: 1.5, jit: 0.1, tw: 9, fade: 0.95, hdr: 2.6 }); },
-    kamuro(c, x, y, z, t0, R) { sparkSphere(PAL.gold, x, y, z, t0, { n: 70, R: R * 0.62, k: 1.0, L: 5.4, g: 10, size: 0.9, trail: 2.2, jit: 0.12, tw: 8, fade: 0.9, hdr: 2.8 }); },
+    peony(c, x, y, z, t0, R) { sparkSphere(c[0], x, y, z, t0, { n: 170, R, k: 1.7, L: 2.5, g: 7, size: 0.56, trail: 0.28, jit: 0.06 }); sparkSphere(c[1] || PAL.white, x, y, z, t0, { n: 46, R: R * 0.42, k: 1.7, L: 2.3, g: 7, size: 0.4, trail: 0.16, jit: 0.1 }); },
+    chrysanthemum(c, x, y, z, t0, R) { sparkSphere(c[0], x, y, z, t0, { n: 150, R: R * 1.05, k: 1.5, L: 3.1, g: 8, size: 0.5, trail: 0.7, jit: 0.07, tw: 15, fade: 1.0 }); sparkSphere(c[1] || PAL.white, x, y, z, t0, { n: 36, R: R * 0.5, k: 1.7, L: 2.4, g: 7, size: 0.3, trail: 0.3, jit: 0.1 }); },
+    willow(c, x, y, z, t0, R) { sparkSphere(PAL.gold, x, y, z, t0, { n: 105, R: R * 0.7, k: 1.12, L: 4.6, g: 9.5, size: 0.66, trail: 1.6, jit: 0.1, tw: 9, fade: 0.95, hdr: 3.2 }); },
+    kamuro(c, x, y, z, t0, R) { sparkSphere(PAL.gold, x, y, z, t0, { n: 70, R: R * 0.62, k: 1.0, L: 5.4, g: 10, size: 1.1, trail: 2.4, jit: 0.12, tw: 8, fade: 0.9, hdr: 3.4 }); },
     ring(c, x, y, z, t0, R) {
       const n = Math.max(24, Math.round(84 * qf())), S = speedFor(R, 2.0, 2.1), a = Math.random() * TAU, b = Math.random() * 1.2, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
       col(c[0]);
       for (let i = 0; i < n; i++) {
         const th = (i / n) * TAU, u = Math.cos(th), v = Math.sin(th), dx = u * ca - v * sa * cb, dy = v * sb, dz = u * sa + v * ca * cb, s = S * (0.97 + Math.random() * 0.06);
-        parts.spark(x, y, z, t0, dx * s, dy * s, dz * s, 2.0, rgb[0], rgb[1], rgb[2], 0.46, 2.0, 4, 0.2, Math.random(), 0, 1.3);
+        parts.spark(x, y, z, t0, dx * s, dy * s, dz * s, 2.0, rgb[0], rgb[1], rgb[2], 0.62, 2.0, 4, 0.22, Math.random(), 0, 1.3);
       }
       sparkSphere(c[1] || PAL.white, x, y, z, t0, { n: 26, R: R * 0.3, k: 1.8, L: 1.8, g: 5, size: 0.28, trail: 0.12, jit: 0.2 });
     },
     crackle(c, x, y, z, t0, R) {
-      sparkSphere(c[0], x, y, z, t0, { n: 100, R, k: 1.7, L: 1.7, g: 5, size: 0.36, trail: 0.2, jit: 0.07, fade: 1.8, tw: 20 });
+      sparkSphere(c[0], x, y, z, t0, { n: 100, R, k: 1.7, L: 1.7, g: 5, size: 0.5, trail: 0.22, jit: 0.07, fade: 1.8, tw: 20 });
       if (calm()) return;
       const pops = Math.round(34 * qf()), S = speedFor(R, 1.7, 1.7);
       for (let i = 0; i < pops; i++) {
@@ -70,7 +70,7 @@ export function createFireworks(ctx, parts, hooks) {
       for (let i = 0; i < n; i++) {
         const a = rot + (i / n) * TAU + (Math.random() - 0.5) * 0.25, ph = 0.95 + Math.random() * 0.4, sp = Math.sin(ph), s = S * (0.9 + Math.random() * 0.2);
         const vx = Math.cos(a) * sp * s, vy = Math.cos(ph) * s * 0.9 + 4, vz = Math.sin(a) * sp * s; col(i % 2 ? PAL.gold : c[0], 2.6);
-        parts.spark(x, y, z, t0, vx, vy, vz, 3.0, rgb[0], rgb[1], rgb[2], 0.75, 0.42, 9.5, 1.7, Math.random(), calm() ? 0 : 6, 1.0);
+        parts.spark(x, y, z, t0, vx, vy, vz, 3.0, rgb[0], rgb[1], rgb[2], 0.95, 0.42, 9.5, 1.8, Math.random(), calm() ? 0 : 6, 1.0);
         P0[0] = x; P0[1] = y; P0[2] = z; V0[0] = vx; V0[1] = vy; V0[2] = vz; posAt(P0, V0, 2.25, 0.42, 9.5, Q);
         const m = Math.round(9 * qf()); col(PAL.white, 2.3);
         for (let k = 0; k < m; k++) { const aa = Math.random() * TAU, el = Math.random() * 2 - 1, r = Math.sqrt(1 - el * el), s2 = 6 + Math.random() * 6; parts.spark(Q[0], Q[1], Q[2], t0 + 2.25, Math.cos(aa) * r * s2, el * s2, Math.sin(aa) * r * s2, 1.0, rgb[0], rgb[1], rgb[2], 0.26, 2.2, 7, 0.25, Math.random(), calm() ? 0 : 12, 1.2); }
@@ -78,7 +78,7 @@ export function createFireworks(ctx, parts, hooks) {
     },
     multi(c, x, y, z, t0, R) {
       const A = c[0], B = c[1] || PAL.cyan, C = c[2] || PAL.gold;
-      sparkSphere(A, x, y, z, t0, { n: 160, R, k: 1.7, L: 2.5, g: 7, size: 0.42, trail: 0.26, jit: 0.06, colorAt: (d) => (d[1] > 0.32 ? A : d[1] < -0.32 ? B : C) });
+      sparkSphere(A, x, y, z, t0, { n: 160, R, k: 1.7, L: 2.5, g: 7, size: 0.56, trail: 0.3, jit: 0.06, colorAt: (d) => (d[1] > 0.32 ? A : d[1] < -0.32 ? B : C) });
       sparkSphere(PAL.white, x, y, z, t0, { n: 34, R: R * 0.4, k: 1.7, L: 2.2, g: 7, size: 0.28, trail: 0.15, jit: 0.1 });
     },
   };
@@ -127,7 +127,7 @@ export function createFireworks(ctx, parts, hooks) {
     const types = [["peony", 5], ["chrysanthemum", 3], ["ring", 3], ["multi", 3], ["crackle", 2.5], ["palm", 2], ["willow", 2.2], ["kamuro", 1]];
     const sumW = types.reduce((a, b) => a + b[1], 0);
     const pickType = (early) => { let r = rng() * sumW; if (early) r = rng() * 11; for (const [n, w] of types) { r -= w; if (r <= 0) return n; } return "peony"; };
-    const sizeOf = (type) => ({ peony: 24, chrysanthemum: 28, ring: 20, multi: 26, crackle: 22, palm: 26, willow: 30, kamuro: 36 }[type] || 22) * (0.8 + rng() * 0.45);
+    const sizeOf = (type) => ({ peony: 28, chrysanthemum: 32, ring: 24, multi: 30, crackle: 26, palm: 30, willow: 34, kamuro: 40 }[type] || 26) * (0.8 + rng() * 0.45);
     let n = 0;
     const launch = (t, kind, bigger = 1) => {
       hooks.at(t - 0.02, () => {
@@ -154,7 +154,7 @@ export function createFireworks(ctx, parts, hooks) {
       n++;
     };
     // phases: [duration s, shells per second]
-    const phases = [[5, 0.8], [18, 1.5], [20, 2.2], [8, 3.4]];
+    const phases = [[5, 1.0], [18, 1.9], [20, 2.7], [8, 4.0]];
     let t = o.t0 + 0.4;
     for (const [d, rate] of phases) { const end = t + d * Math.min(1, o.dur / 51); const step = 1 / (rate * I); while (t < end && t < o.t0 + o.dur - 7) { launch(t); t += step * (0.65 + rng() * 0.7); } t = end; }
     // finale: a barrage, then the golden curtain

@@ -16,7 +16,7 @@ import { voice } from "./audio-voice.js";
 import { sa } from "./audio-inst.js";
 
 const CONCH_GAIN = 0.13, DRUM_GAIN = 0.3, BOW_GAIN = 0.3, ARROW_GAIN = 0.14, FIRE_GAIN = 0.22, IGNITE_GAIN = 0.33, COLLAPSE_GAIN = 0.24, BOOM_GAIN = 0.36, CROWD_GAIN = 0.3;   // trimmed with the offline harness: standing at the arena centre or right beside the effigy the collapse peaks about -6 dBFS and everything else stays below about -8 (the loudest existing one-shot, near thunder, is -5)
-const WHISTLE_K = 0.5;   // launch whistle level relative to the boom (tuned below)
+const WHISTLE_K = 0.5, WHISTLE_AMP = 0.4;   // rocket whistle: measured -45 dBFS at 30-60 m with amp 0.07 (inaudible, 30 dB under the boom); at 0.4 it is about -29 dBFS: faint but there
 const boomDelay = (d) => { const s = d / 343; return Math.min(4, s < 2 ? s : 2 + (s - 2) * 0.5); };   // sound lags light, compressed so the sky show never lags more than ~4 s
 const pos = (d) => (d && fin(d.x) && fin(d.z) ? { x: d.x, y: fin(d.y) ? d.y : 0, z: d.z } : null);
 const sizeOf = (d) => { const s = fin(d.size) ? d.size : 1; return clamp(s > 4 ? s / 22 : s, 0.3, 1.5); };   // a unit-less size, or a burst radius in metres
@@ -229,7 +229,7 @@ export function createShowAudio(env) {
     const at = (v) => { const pn = pan(ac, clamp(sp0.pan + v, -0.95, 0.95)); pn.connect(g); return pn; };   // a source placed a little left / right of the burst
     const pf = d.color != null ? 0.9 + 0.2 * ((hash(d.color) % 100) / 100) : rr(0.92, 1.08), main = at(0);
     // the rocket's whistle, timed to end at the boom (its sound arrives with the same delay): only when there is time for it and the show gave no launch events
-    if (!T.launchSeen && delay > 0.35) { const wd = Math.min(1.1, delay - 0.05); whistle(at(rr(-0.15, 0.15)), tb - wd, wd, 650 * pf, 2500 * pf, 0.07 * (0.6 + 0.4 * sz)); }
+    if (!T.launchSeen && delay > 0.35) { const wd = Math.min(1.1, delay - 0.05); whistle(at(rr(-0.15, 0.15)), tb - wd, wd, 650 * pf, 2500 * pf, WHISTLE_AMP * (0.6 + 0.4 * sz)); }
     // the boom: a low thud with a swell of noise and the sharp crack of the bursting charge
     thump(env, main, tb, 108 * pf * (1.15 - 0.3 * sz), 38, 0.3 + 0.4 * sz, 0.8); thump(env, main, tb, 230 * pf, 95, 0.16 + 0.1 * sz, 0.4, "triangle");
     tick(env, main, tb, 650, 0.7, 0.22 + 0.2 * sz, 0.6, "lowpass"); tick(env, main, tb, 2300, 0.7, 0.05, 0.55, "bandpass");
@@ -244,7 +244,7 @@ export function createShowAudio(env) {
   function launch(d) {   // show:launch {x,y,z (launch point), bx,by,bz (burst point), delay (rise time, s)}: the rocket's whistle climbs for exactly the rise
     const now = ac.currentTime, p = pos(d) || arena(); T.launchSeen = true; if (M().fireworks || now - launchBurst < 0.1) return; launchBurst = now;
     const c = spot(p, 40, 0.38, BOOM_GAIN * WHISTLE_K, 0.2), lag = boomDelay(spatial(Lp, p.x, p.y, p.z, 40, 0.38).dist); if (c.gain < 0.01) return;
-    whistle(c.dest, now + 0.01 + lag, clamp(fin(d.delay) ? d.delay : fin(d.dur) ? d.dur : 1.6, 0.5, 2.6), 650, 2500, 0.07);
+    whistle(c.dest, now + 0.01 + lag, clamp(fin(d.delay) ? d.delay : fin(d.dur) ? d.dur : 1.6, 0.5, 2.6), 650, 2500, WHISTLE_AMP);
   }
 
   // ------------------------------------------------------------------------------------------------ crowd

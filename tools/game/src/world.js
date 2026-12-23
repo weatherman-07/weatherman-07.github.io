@@ -2,7 +2,7 @@
 // Builders live in world-*.js; this file wires them together and exposes the contract API (see CONTRACT.md "world (B)").
 import * as THREE from "three";
 import { createShared, makeStructMaterial, goldMaterial, samplePath, TAU } from "./world-util.js";
-import { WL, BOUNDS, L, ROADS, ZONES, ARENA, COLOSSEUM, ARENA_API, arenaAt } from "./world-layout.js";
+import { WL, BOUNDS, L, ROADS, ZONES, ARENA, ARENA_API, arenaAt } from "./world-layout.js";
 import { buildTerrainData, makeSampler, buildTerrainGeometry, makeTerrainMaterial, makeDepthTexture, makeFlowTexture, chunkTerrain } from "./world-terrain.js";
 import { createWater } from "./world-water.js";
 import { buildGopuram, buildCompoundWalls } from "./world-gopuram.js";
@@ -80,7 +80,6 @@ export async function createWorld(ctx) {
   buildFlowers(env, fol); lap("flowers"); await tick();
   buildStrings(env); buildFar(env); lap("strings+far");
 
-  keepOut.push({ x: COLOSSEUM.x, z: COLOSSEUM.z, r: COLOSSEUM.r });         // people stay out of the boxing arena
 
   // ---------- paths ----------
   const pts = (arr) => arr.map(([x, z]) => ({ x, z })), ringPath = (cx, cz, r, n = 20) => Array.from({ length: n + 1 }, (_, i) => ({ x: cx + Math.cos(i / n * TAU) * r, z: cz + Math.sin(i / n * TAU) * r }));

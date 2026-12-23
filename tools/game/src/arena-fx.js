@@ -1,8 +1,9 @@
-// Cartoon effects for the boxing arena: confetti / sparks, flashes, shock rings, smoke, laser beams, thrown things, pain
-// bursts and signs. Everything lives in one group and cleans itself up.
+// Cartoon effects for a stage: confetti / sparks, flashes, shock rings, smoke, laser beams, thrown things, pain
+// bursts and signs. Everything lives in one group (in the stage's story space) and cleans itself up.
+// createFx(parent, { scale }): scale (0..1) thins the particle counts on low quality.
 import * as THREE from "three";
 
-const MAX = 700;
+const MAX = 520;
 
 export function textSprite(text, { fill = "#ffd60a", ink = "#0a0a0a", burst = null, size = 1 } = {}) {
   const c = document.createElement("canvas"); c.width = 512; c.height = 256;
@@ -25,7 +26,8 @@ export function textSprite(text, { fill = "#ffd60a", ink = "#0a0a0a", burst = nu
   return sp;
 }
 
-export function createFx(parent) {
+export function createFx(parent, opts = {}) {
+  let scale = opts.scale === undefined ? 1 : opts.scale;
   const group = new THREE.Group(); group.name = "arena-fx"; parent.add(group);
   const add = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const std = (color, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.6, emissive: color, emissiveIntensity: 0.28 }, o));
@@ -45,7 +47,9 @@ export function createFx(parent) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
   for (let i = 0; i < MAX; i++) { bits.setMatrixAt(i, m4.makeScale(0, 0, 0)); bits.setColorAt(i, col.set(0xffffff)); }
   let next = 0;
+  let alive = 0, dirty = false;
   function burst(p, { n = 30, colors = [0xffd60a], speed = 4, up = 2, size = 0.09, life = 1, gravity = 9 } = {}) {
+    n = Math.max(1, Math.round(n * scale)); dirty = true;
     for (let k = 0; k < n; k++) {
       const i = next = (next + 1) % MAX, o = P[i], a = Math.random() * Math.PI * 2, el = Math.random() * 2 - 1, r = Math.sqrt(1 - el * el), s = speed * (0.35 + Math.random() * 0.65);
       o.life = life * (0.6 + Math.random() * 0.4); o.x = p.x; o.y = p.y; o.z = p.z; o.vx = Math.cos(a) * r * s; o.vz = Math.sin(a) * r * s; o.vy = el * s + up; o.s = size * (0.6 + Math.random() * 0.8); o.g = gravity; o.spin = Math.random() * 9;
@@ -60,7 +64,7 @@ export function createFx(parent) {
   const flash = (p, color = 0xffd27a, radius = 1.4, dur = 0.35) => { const m = new THREE.Mesh(geo.ball, add(color, 0.9)); m.position.copy(p); m.userData.own = true; spawn(m, dur, (u) => { m.scale.setScalar(0.1 + radius * Math.sqrt(u)); m.material.opacity = 0.9 * (1 - u); }); };
   const ring = (from, to, color, r0, r1, dur) => { const m = new THREE.Mesh(geo.ring, add(color, 0.9)); m.userData.own = true; spawn(m, dur, (u) => { m.position.lerpVectors(from, to, u); m.lookAt(to.x + (to.x - from.x), to.y + (to.y - from.y), to.z + (to.z - from.z)); m.scale.setScalar(r0 + (r1 - r0) * u); m.material.opacity = 0.9 * (1 - u * u); }); };
   const shock = (p, color, radius, dur) => { const m = new THREE.Mesh(geo.ring, add(color, 0.9)); m.userData.own = true; m.rotation.x = Math.PI / 2; m.position.copy(p); spawn(m, dur, (u) => { m.scale.setScalar(0.2 + radius * u); m.material.opacity = 0.9 * (1 - u); }); };
-  const smoke = (p, n = 7, color = 0x777777) => { for (let k = 0; k < n; k++) { const m = new THREE.Mesh(geo.lump, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false })); m.userData.own = true; const dx = (Math.random() - 0.5) * 1.3, dz = (Math.random() - 0.5) * 1.3, rise = 0.6 + Math.random(); spawn(m, 0.9 + Math.random() * 0.5, (u) => { m.position.set(p.x + dx * u, p.y + rise * u, p.z + dz * u); m.scale.setScalar(0.12 + 0.34 * u); m.material.opacity = 0.6 * (1 - u); }); } };
+  const smoke = (p, n = 7, color = 0x777777) => { n = Math.max(1, Math.round(n * (0.5 + 0.5 * scale))); for (let k = 0; k < n; k++) { const m = new THREE.Mesh(geo.lump, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false })); m.userData.own = true; const dx = (Math.random() - 0.5) * 1.3, dz = (Math.random() - 0.5) * 1.3, rise = 0.6 + Math.random(); spawn(m, 0.9 + Math.random() * 0.5, (u) => { m.position.set(p.x + dx * u, p.y + rise * u, p.z + dz * u); m.scale.setScalar(0.12 + 0.34 * u); m.material.opacity = 0.6 * (1 - u); }); } };
   const beam = (from, to, color, dur, width = 0.05) => {
     const g = new THREE.Group(), core = new THREE.Mesh(geo.beam, add(0xffffff, 1)), glow = new THREE.Mesh(geo.beam, add(color, 0.55));
     g.add(core, glow); core.userData.own = glow.userData.own = true;
@@ -96,22 +100,25 @@ export function createFx(parent) {
       it.step && it.step(u, it.mesh, dt);
       if (u >= 1) { live.splice(i, 1); release(it); it.done && it.done(); }
     }
+    if (!dirty) return;
+    alive = 0;
     for (let i = 0; i < MAX; i++) {
       const o = P[i]; if (o.life <= 0) continue;
       o.life -= dt; o.vy -= o.g * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
       const s = o.life <= 0 ? 0 : o.s * Math.min(1, o.life * 3);
       m4.compose(v.set(o.x, o.y, o.z), q.setFromEuler(e.set(o.life * o.spin, o.life * o.spin * 0.7, 0)), sc.set(s, s * 0.45, s));
-      bits.setMatrixAt(i, m4);
+      bits.setMatrixAt(i, m4); if (o.life > 0) alive++;
     }
     bits.instanceMatrix.needsUpdate = true;
+    if (!alive) dirty = false;                                      // nothing left in the air: stop touching the buffer until the next burst
   }
   function clear() {
     for (const it of live.splice(0)) release(it);
     for (let i = 0; i < MAX; i++) { P[i].life = 0; bits.setMatrixAt(i, m4.makeScale(0, 0, 0)); }
-    bits.instanceMatrix.needsUpdate = true;
+    bits.instanceMatrix.needsUpdate = true; dirty = false;
   }
   return {
-    group, burst, flash, ring, shock, smoke, beam, make, throwIt, pain, spawn, update, clear,
+    group, burst, flash, ring, shock, smoke, beam, make, throwIt, pain, spawn, update, clear, setScale(v) { scale = v; },
     dispose() { clear(); parent.remove(group); bits.dispose(); bits.material.dispose(); for (const g of Object.values(geo)) g.dispose(); for (const m of Object.values(mat)) m.dispose(); },
   };
 }

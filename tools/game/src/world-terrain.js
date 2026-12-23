@@ -109,6 +109,15 @@ export function buildTerrainData() {
     const j0 = Math.max(0, Math.floor((z.x - m + half) / cell)), j1 = Math.min(N, Math.ceil((z.x + m + half) / cell)), i0 = Math.max(0, Math.floor((z.z - m + half) / cell)), i1 = Math.min(N, Math.ceil((z.z + m + half) / cell));
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const d = Math.hypot(gx(j) - z.x, gz(i) - z.z), w = 1 - sstep(r0, r0 + bl, d); if (w > 0) H[i * n1 + j] = lerp(H[i * n1 + j], target, w); }
   }
+  // ---- pass 4b: plateaus flagged `late` (the colossus aprons) go on after the zone pads so a neighbouring pad cannot bury them; a road keeps its own bed ----
+  for (const p of PLATEAUS) {
+    if (!p.late) continue;
+    for (let i = 0; i < n1; i++) for (let j = 0; j < n1; j++) {
+      const x = gx(j), z = gz(i), k = i * n1 + j, w = platW(p, x, z); if (w <= 0) continue;
+      const wr = roadD[k] < 1e8 ? 1 - sstep(roadW[k] / 2 + 0.3, roadW[k] / 2 + 5.5, roadD[k]) : 0;
+      H[k] = lerp(H[k], p.h + (p.pave ? 0 : 0.07 * fbm(x * 0.2 + 5, z * 0.2, 2)), w * (1 - wr));
+    }
+  }
 
   // ---- pass 5: water: river, lotus pond, stepwell pit ----
   const sw = L.stepwell, pd = L.pond;
