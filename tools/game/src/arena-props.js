@@ -31,7 +31,7 @@ const ramp = (stops) => {
 // ------------------------------------------------------------------------------------------------ geometry helpers
 // Every part ends up non-indexed with position / normal / color only, so that any set of parts can be merged.
 // `color` is a hex number, a THREE.Color, or a function (x, y, z) -> Color evaluated in the part's final place.
-function part(geo, color, { p, r, s, flat } = {}) {
+export function part(geo, color, { p, r, s, flat } = {}) {
   let g = geo.index ? geo.toNonIndexed() : geo;
   if (g !== geo) geo.dispose();
   if (flat) g.computeVertexNormals();
@@ -66,7 +66,7 @@ function sheet(nu, nv, at, color, flip = false) {
   return out;
 }
 
-function merge(parts) {
+export function merge(parts) {
   const g = mergeGeometries(parts, false);
   for (const p of parts) p.dispose();
   g.computeBoundingBox(); g.computeBoundingSphere();

@@ -51,6 +51,11 @@ export function createSound(ctx) {
     conch: () => { for (const [f, g] of [[233, 0.2], [466, 0.08], [699, 0.035]]) tone(f * 0.86, 3.2, { type: "sawtooth", to: f, gain: g, attack: 0.5, vibrato: 3 }); },
     divine: () => { [261.6, 329.6, 392, 523.3, 784].forEach((f, i) => tone(f, 5.5, { gain: 0.09, delay: i * 0.12, attack: 0.8, vibrato: 2 })); for (let k = 0; k < 14; k++) tone(1568 + (k % 5) * 262, 0.5, { gain: 0.035, delay: k * 0.22 }); },
     fanfare: () => { [392, 523, 659, 784, 659, 784].forEach((f, i) => tone(f, 0.3, { type: "sawtooth", gain: 0.09, delay: i * 0.16 })); },
+    flute() { [587, 659, 784, 880, 784, 659, 784, 988, 880, 784].forEach((f, i) => { tone(f, 0.38, { type: "triangle", gain: 0.16, delay: i * 0.24, attack: 0.06, vibrato: 7 }); tone(f * 2, 0.3, { gain: 0.025, delay: i * 0.24, attack: 0.06 }); }); },
+    trumpet: () => { tone(330, 0.9, { type: "sawtooth", to: 620, gain: 0.14, attack: 0.08, vibrato: 28 }); tone(336, 0.9, { type: "square", to: 640, gain: 0.05, attack: 0.08, vibrato: 30 }); hiss(0.8, { type: "bandpass", f: 900, to: 1700, gain: 0.08, q: 2 }); },
+    moo: () => { tone(150, 0.9, { type: "sawtooth", to: 105, gain: 0.14, attack: 0.1, vibrato: 6 }); tone(225, 0.8, { to: 160, gain: 0.06, attack: 0.1 }); },
+    clang: () => { for (const [f, g] of [[1180, 0.14], [1870, 0.08], [2930, 0.05]]) tone(f, 0.5, { type: "triangle", gain: g, to: f * 0.99 }); hiss(0.05, { type: "highpass", f: 3000, gain: 0.3, attack: 0.002 }); },
+    bells: () => { for (let k = 0; k < 16; k++) tone(1319 + [0, 196, 330, 523][k % 4], 0.7, { gain: 0.04, delay: k * 0.13 }); },
     clip() {                                                       // the user's own audio file, if there is one
       if (muted()) return;
       clip = clip || new Audio((document.body.dataset.base || "") + "/assets/media/angena-gatram.mp3");

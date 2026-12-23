@@ -5,6 +5,7 @@ import { createKit } from "./life-kit.js";
 import { buildHuman, humanPalette, HJ } from "./life-human.js";
 import netas from "./life-cameo-netas.js";
 import { makeRng } from "./life-util.js";
+import { spawnMathura } from "./arena-mathura-cast.js";
 
 const I = HJ;
 const [MODI, RAHUL] = netas;
@@ -344,10 +345,11 @@ export function createCast(ctx) {
     const a = actor(buildHuman(o), pal, kid ? 1.0 : 1.4 + rng.range(-0.07, 0.09));
     a.pose = "watch"; crowd.push(a);
   }
+  const mathura = spawnMathura(actor, legged);
   kit.finalize();
   modi.pup.setTag("glow", false);
-  for (const a of [vishnu, amit, sonia]) a.pup.hide();                           // shown by their first animate()
-  return { kit, modi, rahul, vishnu, ref, crowd, amit, sonia };
+  for (const a of [vishnu, amit, sonia, modi, rahul, ref, ...mathura.list]) a.pup.hide();   // shown by their first animate()
+  return { kit, modi, rahul, vishnu, ref, crowd, amit, sonia, mathura };
 }
 
 // ------------------------------------------------------------------------------------------------ posing
@@ -512,6 +514,27 @@ export function animate(a, dt) {
       S(I.torso, 0, 0, -0.06 + w * 0.02); S(I.head, 0.08, 0, -0.14); hy = Math.abs(w) * 0.015; break;
     }
     case "namaste": { const b = ease(pt / 0.6); namaste(); S(I.torso, -0.2 * b - Math.sin(t * 1.8 + s) * 0.03); S(I.head, -0.2 * b); break; }
+    // ---- Mathura
+    case "flute": {                                                             // the three-bend stance, flute at the lips
+      const w = Math.sin(t * 2.2 + s);
+      handR(AT.mouth); S(I.shL, 0.95, -0.55, 0.75); S(I.elL, 1.9);
+      S(I.torso, 0.02, -0.1, 0.1 + w * 0.02); S(I.head, 0.04, -0.12, -0.14 + w * 0.03);
+      S(I.hipL, 0, 0, -0.03); S(I.hipR, 0.3, 0, -0.3); knee(0, -0.85); hy = w * 0.012; break;
+    }
+    case "lift": {                                                              // one finger up, holding a hill
+      const u = ease(pt / 0.6);
+      S(I.shR, 0.15, 0, 0.1 + 2.95 * u); S(I.elR, 0.05); hipHandL(); S(I.torso, 0, 0, -0.08 * u); S(I.head, 0.12 * u, 0, -0.12);
+      S(I.hipL, 0, 0, -0.04); S(I.hipR, 0.25, 0, -0.2); knee(0, -0.6); break;
+    }
+    case "sword": {
+      const b = Math.sin(t * 6 + s), m = Math.min(1, (a.gait || 0) / 4), w = Math.sin(t * 10 + s), c = Math.cos(t * 10 + s);
+      S(I.shR, 0.9 + b * 0.08, 0, 0.35); S(I.elR, 0.9); S(I.shL, 1.15, 0, 0.2); S(I.elL, 1.05); S(I.torso, -0.1, b * 0.08); S(I.hipL, 0.32 + w * 0.5 * m, 0, -0.1); S(I.hipR, -0.28 - w * 0.5 * m, 0, 0.1); knee(-0.3 - Math.max(0, c) * 0.7 * m, -0.2 - Math.max(0, -c) * 0.7 * m); hy = -0.03 + Math.abs(b) * 0.02; break;
+    }
+    case "slashUp": S(I.shR, mix(0.9, 3.35, ease(pt / 0.3)), 0, 0.2); S(I.elR, 0.6); S(I.shL, 1.3, 0, -0.2); S(I.elL, 0.7); S(I.torso, 0.3, -0.45); S(I.hipL, 0.4); S(I.hipR, -0.3); break;
+    case "slash": { const u = ease(pt / 0.16); S(I.shR, mix(3.35, 0.65, u), 0, mix(0.2, -0.45, u)); S(I.elR, mix(0.6, 0.1, u)); S(I.shL, -0.2, 0, -0.6); S(I.elL, 0.6); S(I.torso, mix(0.3, -0.5, u), mix(-0.45, 0.5, u)); S(I.hipL, 0.5); S(I.hipR, -0.35); knee(-0.45, -0.2); hy = -0.07 * u; break; }
+    case "grip": S(I.shR, 1.6, 0, -0.04); S(I.elR, 0.28); S(I.shL, -0.35, 0, -0.5); S(I.elL, 0.7); S(I.torso, -0.16, 0.2); S(I.hipL, 0.45); S(I.hipR, -0.35); knee(-0.35, -0.15); break;
+    case "drag": { const w = Math.sin(t * 8), c = Math.cos(t * 8); S(I.shR, -0.75, 0, 0.12); S(I.elR, 0.15); S(I.shL, 0.5, 0, -0.3); S(I.elL, 0.9); S(I.torso, -0.3); S(I.hipL, w * 0.55); S(I.hipR, -w * 0.55); knee(-Math.max(0, c) * 0.9, -Math.max(0, -c) * 0.9); break; }
+    case "sleep": S(I.head, -0.5, 0, 0.2); S(I.torso, -0.12); hy = -0.165; S(I.hipL, 1.15, 0, -0.13); S(I.hipR, 1.15, 0, 0.13); knee(-1.15, -1.15); S(I.shL, 0.4, 0, -0.1); S(I.shR, 0.4, 0, 0.1); S(I.elL, 0.8); S(I.elR, 0.8); break;
     // ---- Vishnu
     case "vishnu": case "discus": case "bless": {
       const br = Math.sin(t * 1.4), bless = a.pose === "bless";

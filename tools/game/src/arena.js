@@ -1,9 +1,10 @@
-// The Arena: a gladiator colosseum where two toy politicians have a silly, free-moving brawl, with corner advisors.
+// The Arena: a gladiator colosseum with two matches that take turns: two toy politicians in a silly, free-moving brawl
+// with corner advisors, and Krishna against Kamsa (arena-mathura*.js). N (or the button) skips to the other one.
 // It runs by itself, one bout after another. Park near it and the camera goes ringside; drive (or press X) to leave.
 // Every exchange is random, but the result of each bout is decided up front: Modi wins outright MODI_ODDS of the
 // time, otherwise Rahul "wins" until the Vishnu comeback. Cartoon knockouts only: stars, bonks and confetti.
 // This file is the fight engine and the camera; the scripted comedy scenes are in arena-story.js.
-//   createArena(ctx) -> { update(dt), frame(dt), start({ ending }), leave(), state, dispose() }
+//   createArena(ctx) -> { update(dt), frame(dt), start({ match: "neta" | "mathura", ending }), leave(), state, dispose() }
 import * as THREE from "three";
 import { createCast, animate } from "./arena-actors.js";
 import { createFx, textSprite } from "./arena-fx.js";
@@ -11,6 +12,7 @@ import { createSound } from "./arena-sound.js";
 import { createProps } from "./arena-props.js";
 import { createStadium } from "./arena-stadium.js";
 import * as story from "./arena-story.js";
+import { createMathura } from "./arena-mathura.js";
 import { ARENA as C } from "./world-layout.js";
 
 const MODI_ODDS = 0.75, ROUND_SECONDS = 50, PI = Math.PI;
@@ -54,6 +56,8 @@ const CSS = `
 .ar-bub::after{content:"";position:absolute;left:50%;bottom:-11px;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:#141414}
 .ar-flash{position:absolute;inset:0;background:#fff;opacity:0}
 .ar-leave{position:absolute;right:14px;bottom:14px}
+.ar-next{position:absolute;left:14px;bottom:14px}
+.arena.mathura .ar-m i{background:#ffc400}.arena.mathura .ar-r i{background:#b3201a}
 .ar-letter{position:absolute;left:0;right:0;height:0;background:#000;transition:height .5s}
 .ar-letter.top{top:0}.ar-letter.bottom{bottom:0}
 .arena.cine .ar-letter{height:7%}
@@ -84,13 +88,15 @@ function build(ctx) {
   // ------------------------------------------------------------------ cast
   const cast = createCast(ctx);
   const { modi, rahul, vishnu, ref, crowd, amit, sonia } = cast;
-  const put = (a, rx, rz, y = 0) => { a.rx = rx; a.rz = rz; a.x = C.x + rx; a.z = C.z + rz; a.y = FY + y; };
+  const named = [modi, rahul, ref, vishnu, amit, sonia, ...cast.mathura.list];   // everyone who is posed every frame
+  const put = (a, rx, rz, y = a.floor || 0) => { a.rx = rx; a.rz = rz; a.x = C.x + rx; a.z = C.z + rz; a.y = FY + y; };
   const inRing = (rx, rz, limit = LIMIT) => { const d = Math.hypot(rx, rz); return d > limit ? [(rx / d) * limit, (rz / d) * limit] : [rx, rz]; };
   crowd.forEach((a, i) => { const s = stadium.seats[i % stadium.seats.length]; a.x = s.x; a.y = s.y; a.z = s.z; a.yaw = s.yaw; });
   const signs = [], far = crowd.filter((a) => a.z < C.z + 2);
-  ["GO MODI JI", "GO RAHUL JI", "ALOO = SONA", "MITRON!", "SAMOSA BREAK?", "REF IS BLIND", "I CAME FOR FOOD", "ONE MORE SLAP!"].forEach((text, i) => {
-    const sp = textSprite(text, { fill: "#fff7df", size: 0.9 }); root.add(sp); signs.push({ sp, a: far[(i * 9 + 4) % far.length] });
+  const addSigns = (key, texts) => texts.forEach((text, i) => {
+    const sp = textSprite(text, { fill: "#fff7df", size: 0.9 }); sp.visible = false; root.add(sp); signs.push({ key, sp, a: far[(i * 9 + 4) % far.length] });
   });
+  addSigns("neta", ["GO MODI JI", "GO RAHUL JI", "ALOO = SONA", "MITRON!", "SAMOSA BREAK?", "REF IS BLIND", "I CAME FOR FOOD", "ONE MORE SLAP!"]);
 
   const fx = createFx(root), sound = createSound(ctx), props = createProps();
   // a prop to throw or place, k times its normal size
@@ -104,14 +110,14 @@ function build(ctx) {
   el.innerHTML =
     '<div class="ar-match" hidden><div class="ar-bars"><div class="ar-f ar-m"><b>MODI JI</b><span><i></i></span></div><div class="ar-round">ROUND 1</div><div class="ar-f ar-r"><b>RAHUL JI</b><span><i></i></span></div></div>' +
     '<div class="ar-letter top"></div><div class="ar-letter bottom"></div><div class="ar-bubbles"></div><div class="ar-call" role="status"></div><div class="ar-flash"></div>' +
-    '<button type="button" class="ar-leave g-hit">Drive away, or press<kbd>X</kbd></button></div>';
+    '<button type="button" class="ar-next g-hit"></button><button type="button" class="ar-leave g-hit">Drive away, or press<kbd>X</kbd></button></div>';
   host.appendChild(el);
   const $ = (s) => el.querySelector(s);
   const matchEl = $(".ar-match"), bubbleBox = $(".ar-bubbles"), callEl = $(".ar-call"), flashEl = $(".ar-flash"), roundEl = $(".ar-round"), barM = $(".ar-m i"), barR = $(".ar-r i");
 
   // ------------------------------------------------------------------ state
   let view = false, dismissed = false, still = 0, ending = "modi", forced = null, script = null, wait = 0, clock = 0, callT = 0, callRank = 0, shake = 0, flashA = 0, idleSkip = 0;
-  let sceneName = "", sideT = 3, fighting = false, roundNo = 1, roundT = 0, pendingDown = null, swing = 0, crowdT = 0, talkT = 3, refStun = 0;
+  let match = null, sceneName = "", sideT = 3, fighting = false, roundNo = 1, roundT = 0, pendingDown = null, swing = 0, crowdT = 0, talkT = 3, refStun = 0;
   const tweens = [], bubbles = [], history = [], tally = { hits: 0, misses: 0, blocks: 0, downs: 0, bouts: 0 };
   const tween = (dur, step, done) => { tweens.push({ t: 0, dur, step, done }); };
 
@@ -158,7 +164,7 @@ function build(ctx) {
     let m = cam.mode;
     if (m === "face" && w) {
       const f = forward(w), reach = 1.35 * w.scale + 1.2;
-      if ([modi, rahul, amit, sonia, ref].some((o) => { if (o === w || o.hidden) return false; const dx = o.x - w.x, dz = o.z - w.z, along = dx * f.x + dz * f.z; return along > 0.4 && along < reach && Math.abs(dx * f.z - dz * f.x) < 1.3; })) m = "close";
+      if (named.some((o) => { if (o === w || o.hidden) return false; const dx = o.x - w.x, dz = o.z - w.z, along = dx * f.x + dz * f.z; return along > 0.4 && along < reach && Math.abs(dx * f.z - dz * f.x) < 1.3; })) m = "close";
     }
     const b = m === "two" ? cam.other : null, sx0 = w ? (b ? (w.x + b.x) / 2 : w.x) : C.x, sz0 = w ? (b ? (w.z + b.z) / 2 : w.z) : C.z, wr = Math.hypot(sx0 - C.x, sz0 - C.z);
     if (w && wr > 8.6 && !hovering.has(w) && (m === "close" || m === "low" || m === "face" || m === "flat" || b)) {
@@ -182,7 +188,7 @@ function build(ctx) {
     else if (m === "launch") { want.set(C.x + 3, FY + 7, C.z + 16.5 * k); wantLook.set(C.x + 4.5, FY + 3.4, C.z); }
     else if (m === "flat" && w) { want.set(w.x - 2.5, FY + 4.8, w.z + 5.5 * k); wantLook.set(w.x, w.y, w.z); }
     else {                                                  // the broadcast camera: keep both fighters framed
-      const mx = (modi.x + rahul.x) / 2, mz = (modi.z + rahul.z) / 2, sep = Math.hypot(modi.x - rahul.x, modi.z - rahul.z);
+      const p = fm.a, q = fr.a, mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2, sep = Math.hypot(p.x - q.x, p.z - q.z);
       const d = clamp(7.6 + sep * 0.85, 9.5, 16) * k, a = Math.sin(clock * 0.13) * 0.6;
       want.set(mx + Math.sin(a) * d, FY + 2.6 + d * 0.33, mz + Math.cos(a) * d); wantLook.set(mx, FY + 2.0, mz);
     }
@@ -200,6 +206,10 @@ function build(ctx) {
   const fighter = (a, key) => ({ a, key, hp: 100, state: "move", t: 0, dur: 0, vx: 0, vz: 0, intent: "circle", it: 0, dir: 1, cool: 1, wcool: 4, atk: null, done: false, queue: [], react: null, gen: null, gwait: 0, painT: 0, streak: 0, downs: 0 });
   const fm = fighter(modi, "modi"), fr = fighter(rahul, "rahul"); fm.foe = fr; fr.foe = fm;
   const bars = () => { barM.style.width = Math.max(0, fm.hp) + "%"; barR.style.width = Math.max(0, fr.hp) + "%"; };
+  function setFighters(a, keyA, nameA, b, keyB, nameB) {
+    for (const [f, x, key] of [[fm, a, keyA], [fr, b, keyB]]) { if (f.a !== x) f.hp = 100; f.a = x; f.key = key; f.calm = key === "krishna"; f.stance = key === "kans" ? "sword" : null; f.stunPose = null; f.streak = f.downs = 0; }
+    $(".ar-m b").textContent = nameA; $(".ar-r b").textContent = nameB; bars();
+  }
 
   // things in people's right hands, carried along every frame
   const held = new Map(), ITEM = { gun: "potatoGun", grenade: "lotus", mega: "megaphone", chappal: "chappal" };
@@ -215,16 +225,18 @@ function build(ctx) {
     for (const [a, h] of held) { h.obj.visible = !a.hidden; h.obj.position.copy(hand(a)); const c = ctx.camera.position; h.obj.rotation.set(0, h.name === "whiteboard" && view ? Math.atan2(h.obj.position.x - c.x, h.obj.position.z - c.z) : a.yaw, 0); h.obj.scale.setScalar(h.base * a.scale); h.obj.updateMatrixWorld(true); }
   }
   const weapon = (a, tag) => hold(a, tag ? ITEM[tag] : null);
-  function disarm(f) { weapon(f.a, null); if (f === fm) modi.pup.setTag("glow", false); f.gen = null; }
+  function disarm(f) {
+    weapon(f.a, null); if (f.a === modi) modi.pup.setTag("glow", false);
+    if (f.gen && !f.running) f.gen.return();                    // lets a move that was cut short clean up after itself
+    f.gen = null; f.armoured = false; if (match && match.disarm) match.disarm(f);
+  }
   function settle(f) { disarm(f); f.state = "move"; f.t = 0; f.queue.length = 0; f.react = null; f.vx = f.vz = 0; f.it = 0; f.a.gait = 0; f.a.pitch = f.a.roll = 0; f.a.pup.setTag("stars", false); put(f.a, f.a.rx, f.a.rz); }
 
   // The bout is rigged by steering the health bars: each has a path over the three rounds, and a hit moves the bar
   // towards it. Exchanges stay random; only where the bars end up (and who lands the finisher) is fixed.
   function target(f) {
-    const loser = ending === "modi" ? fr : fm, p = clamp(((roundNo - 1) + roundT / api.roundSeconds) / 3, 0, 1);
-    const path = f === loser ? [100, 72 - swing, 44 - swing * 0.5, 8] : [100, 72 + swing, 55 + swing * 0.5, 36];
-    const i = Math.min(2, Math.floor(p * 3)), u = p * 3 - i;
-    return path[i] + (path[i + 1] - path[i]) * u;
+    const t = clamp(roundT / api.roundSeconds, 0, 1);
+    return match.target(f, roundNo, t);
   }
 
   function hit(att, def, dmg, o = {}) {
@@ -235,12 +247,13 @@ function build(ctx) {
     def.state = "stun"; def.t = 0; def.dur = o.big ? 0.75 : 0.18 + dmg * 0.022; def.queue.length = 0; def.react = null;
     const dx = d.rx - att.a.rx, dz = d.rz - att.a.rz, L = Math.hypot(dx, dz) || 1, push = o.push || (o.big ? 9 : 2.5 + dmg * 0.25);
     def.vx = (dx / L) * push; def.vz = (dz / L) * push;
-    if (def.painT <= 0 || o.big) { fx.pain(() => head(d, 0.7), o.word || pick(OUCH)); def.painT = 0.9; }
+    def.stunPose = null;
+    if (def.painT <= 0 || o.big) { match.pain(def, o); def.painT = 0.9; }
     fx.burst(chest(d), { n: o.big ? 34 : 14, colors: [0xffffff, 0xffd60a, 0xe8122c], speed: o.big ? 6 : 3.5 });
-    sfx("punch"); if (o.big) { sfx("bonk"); sfx("roar", 0.9); jolt(0.6); crowdPose("cheer", 1.5); d.pup.setTag("stars", true); } else jolt(0.16);
-    if (o.big) { sideline(def === fm ? amit : sonia, pick(["facepalm", "shock"])); sideline(def === fm ? sonia : amit, pick(["cheer", "dance"])); }
+    sfx("punch"); if (o.big) { sfx("bonk"); sfx("roar", 0.9); jolt(0.6); crowdPose("cheer", 1.5); if (match.stars(def)) d.pup.setTag("stars", true); } else jolt(0.16);
+    if (o.big) match.react(def);
     if (att.streak === 4) { call("COMBO!", 1, 0); sfx("roar", 1.1); crowdPose("cheer", 1.3); att.streak = 0; }
-    if (o.big && def.downs < 1 && roundT > 12 && !pendingDown && Math.random() < 0.24) pendingDown = def;
+    if (o.big && def.downs < 1 && match.canDrop(def) && roundT > 12 && !pendingDown && Math.random() < 0.24) pendingDown = def;
   }
   function missed(att, def) {
     tally.misses++; att.streak = 0; att.cool += 0.4; sfx("whoosh");
@@ -384,16 +397,16 @@ function build(ctx) {
           f.intent = d > 6.5 ? (r < 0.5 ? "press" : r < 0.62 ? "strut" : "circle") : r < 0.4 ? "press" : r < 0.78 ? "circle" : r < (hurt ? 0.97 : 0.9) ? "retreat" : "strut";
           f.it = f.intent === "strut" ? rand(0.9, 1.6) : rand(0.35, 1.3);
           if (Math.random() < 0.45) f.dir = -f.dir;
-          if (f.intent === "strut") say(a, pick(story.BANTER[f.key]), 1.6);
+          if (f.intent === "strut") say(a, pick(match.banter[f.key]), 1.6);
         }
         if (f.intent === "press") { const s = d > 2.7 ? 5.8 : 0; wx = ux * s; wz = uz * s; }
         else if (f.intent === "retreat") { wx = -ux * 4; wz = -uz * 4; if (Math.hypot(a.rx, a.rz) > LIMIT - 0.7) { f.intent = "circle"; f.it = 1; } }
         else if (f.intent === "strut") { wx = ux * 1.4; wz = uz * 1.4; }
         else { const radial = clamp((d - 4) * 1.4, -3, 3); wx = -uz * f.dir * 3.4 + ux * radial; wz = ux * f.dir * 3.4 + uz * radial; }
-        a.pose = f.intent === "strut" ? "strut" : "bounce";
-        const busy = o.state === "down";
+        a.pose = f.intent === "strut" ? "strut" : f.stance || "bounce";
+        const busy = o.state === "down" || o.armoured;          // nobody interrupts a signature move
         if (!busy && f.cool <= 0 && d < 3.5) { f.queue = pick(COMBOS).slice(); strike(f, f.queue.shift()); }
-        else if (!busy && f.cool <= 0 && d > 4.6 && f.wcool <= 0 && !o.gen && Math.random() < dt * 1.6) { f.state = "weapon"; f.gen = WEAPONS[pick(ARSENAL[f.key])](f); f.gwait = 0; f.wcool = rand(5.5, 10); }
+        else if (!busy && f.cool <= 0 && d > (match.weaponFrom || 4.6) && f.wcool <= 0 && !o.gen && Math.random() < dt * (match.weaponRate || 1.6)) { f.state = "weapon"; f.gen = match.weapons[pick(match.arsenal[f.key])](f); f.gwait = 0; f.wcool = rand(5.5, 10); f.armoured = !!match.guarded; }
         else if (!busy && f.cool <= 0 && d > 3.6 && d < 8 && Math.random() < dt * 0.3) strike(f, "knee");
         break;
       }
@@ -414,10 +427,10 @@ function build(ctx) {
         break;
       }
       case "weapon": {
-        if ((f.gwait -= dt) <= 0) { const r = f.gen.next(); if (r.done) { disarm(f); f.state = "move"; f.cool = rand(0.2, 0.7); f.it = 0; } else f.gwait += r.value; }
+        if ((f.gwait -= dt) <= 0) { f.running = true; const r = f.gen.next(); f.running = false; if (r.done) { disarm(f); f.state = "move"; f.cool = rand(0.2, 0.7); f.it = 0; } else f.gwait += r.value; }
         break;
       }
-      case "stun": a.pose = "hit"; turn = false; if (f.t >= f.dur) { f.state = "move"; a.pup.setTag("stars", false); f.cool = rand(0, 0.5); f.it = 0; } break;
+      case "stun": a.pose = f.stunPose || (f.calm ? "bounce" : "hit"); turn = false; if (f.t >= f.dur) { f.state = "move"; f.stunPose = null; a.pup.setTag("stars", false); f.cool = rand(0, 0.5); f.it = 0; } break;
       case "dodge": if (f.t >= 0.3) { f.state = "move"; f.it = 0; if (Math.random() < 0.6) { f.cool = 0; f.intent = "press"; f.it = 0.6; } } break;
       case "block": a.pose = "block"; if (f.t >= 0.42) { f.state = "move"; f.it = 0; } break;
     }
@@ -433,27 +446,23 @@ function build(ctx) {
     roundT += dt;
     think(fm, dt); think(fr, dt);
     // bodies do not overlap
-    const dx = rahul.rx - modi.rx, dz = rahul.rz - modi.rz, d = Math.hypot(dx, dz), MIN = 2.3;
-    if (d < MIN) {
+    const p = fm.a, q = fr.a, dx = q.rx - p.rx, dz = q.rz - p.rz, d = Math.hypot(dx, dz), MIN = 2.3;
+    if (d < MIN && fm.state !== "held" && fr.state !== "held") {
       const ux = d > 0.01 ? dx / d : 1, uz = d > 0.01 ? dz / d : 0, k = (MIN - d) / 2;
-      const [mx, mz] = inRing(modi.rx - ux * k, modi.rz - uz * k), [hx, hz] = inRing(rahul.rx + ux * k, rahul.rz + uz * k); put(modi, mx, mz, modi.y - FY); put(rahul, hx, hz, rahul.y - FY);
+      const [mx, mz] = inRing(p.rx - ux * k, p.rz - uz * k), [hx, hz] = inRing(q.rx + ux * k, q.rz + uz * k); put(p, mx, mz, p.y - FY); put(q, hx, hz, q.y - FY);
     }
-    // the referee shadows the action from the far side
-    if (refStun > 0) { if ((refStun -= dt) <= 0) ref.pup.setTag("stars", false); }
+    // the referee (or Narada) shadows the action from the far side
+    const r = match.ref, [moving, resting] = match.refPoses || ["walk", "idle"];
+    if (refStun > 0) { if ((refStun -= dt) <= 0) r.pup.setTag("stars", false); }
     else {
-      const mx = (modi.rx + rahul.rx) / 2, mz = (modi.rz + rahul.rz) / 2; let px = -dz / (d || 1), pz = dx / (d || 1); if (pz > 0) { px = -px; pz = -pz; }
-      const [tx, tz] = inRing(mx + px * 4.6, mz + pz * 4.6), ex = tx - ref.rx, ez = tz - ref.rz, e = Math.hypot(ex, ez), step = Math.min(e, 4.5 * dt);
-      if (e > 0.5) put(ref, ref.rx + (ex / e) * step, ref.rz + (ez / e) * step);
-      ref.pose = e > 0.5 ? "walk" : "idle"; faceTo(ref, mx, mz);
+      const mx = (p.rx + q.rx) / 2, mz = (p.rz + q.rz) / 2; let px = -dz / (d || 1), pz = dx / (d || 1); if (pz > 0) { px = -px; pz = -pz; }
+      const [tx, tz] = inRing(mx + px * 4.6, mz + pz * 4.6), ex = tx - r.rx, ez = tz - r.rz, e = Math.hypot(ex, ez), step = Math.min(e, 4.5 * dt);
+      if (e > 0.5) put(r, r.rx + (ex / e) * step, r.rz + (ez / e) * step);
+      r.pose = e > 0.5 ? moving : resting; faceTo(r, mx, mz);
     }
-    if ((talkT -= dt) <= 0) { talkT = rand(4, 7); const f = pick([fm, fr]); if (f.state === "move") say(f.a, pick(story.BANTER[f.key]), 1.6); }
-    if ((sideT -= dt) <= 0) {                                   // the advisors cannot keep quiet
-      sideT = rand(3, 6); const r = Math.random();
-      if (r < 0.42) sideline(amit, pick(["angry", "point", "advise", "facepalm"]), pick(story.BANTER.amit));
-      else if (r < 0.84) sideline(sonia, pick(["wave", "shock", "advise", "cheer"]), pick(story.BANTER.sonia));
-      else if (r < 0.92) say(ref, pick(story.BANTER.ref), 1.8);
-      else call(pick(story.COMMENTARY), 1.6, 0);
-    }
+    if ((talkT -= dt) <= 0) { talkT = rand(4, 7); const f = pick([fm, fr]); if (f.state === "move") say(f.a, pick(match.banter[f.key]), 1.6); }
+    if ((sideT -= dt) <= 0) { sideT = rand(3, 6); match.chatter(); }          // the sidelines cannot keep quiet
+    if (match.fightStep) match.fightStep(dt, roundNo);
   }
 
   // ------------------------------------------------------------------ set pieces
@@ -489,7 +498,7 @@ function build(ctx) {
     move: (a, rx, rz, secs, after = "idle", gait = "walk") => moveTo(a, rx, rz, secs, after, gait),
     hop: (a, rx, rz, secs, height, after = "idle") => hopTo(a, rx, rz, secs, height, after),
     face: (a, to) => (Array.isArray(to) ? faceTo(a, to[0], to[1]) : faceTo(a, to.rx, to.rz)),
-    pose: (a, pose) => { if (pose !== "lie") { upright(a); a.y = FY; } if (pose !== "lie" && pose !== "hit" && pose !== "dazed") a.pup.setTag("stars", false); a.pose = pose; },
+    pose: (a, pose) => { if (pose !== "lie") { upright(a); a.y = FY + (a.floor || 0); } if (pose !== "lie" && pose !== "hit" && pose !== "dazed") a.pup.setTag("stars", false); a.pose = pose; },
     hold: (a, item) => hold(a, item),
     board: (lines) => { for (const [, h] of held) if (h.name === "whiteboard" && h.obj.userData.draw) h.obj.userData.draw(lines); },
     toss: (item, from, to, secs = 0.7) => { if (!props.held[item]) return; const o = props.held[item](); o.scale.multiplyScalar(from.scale); fx.throwIt(o, hand(from), head(to, 0), secs, { arc: 2.2, spin: [5, 6, 2] }); sfx("whoosh"); },
@@ -505,27 +514,26 @@ function build(ctx) {
   const cine = (on) => el.classList.toggle("cine", on);
   // whatever a scene did, everyone is back in order before fighting resumes
   function tidy() {
-    for (const a of [modi, rahul, amit, sonia, ref]) hold(a, null);
-    for (const [a, key] of [[amit, "amit"], [sonia, "sonia"]]) { const s = stadium.advisorSpots[key]; upright(a); put(a, s[0], s[1]); faceTo(a, 0, 0); a.pose = "idle"; }
-    for (const a of [modi, rahul]) { a.pup.setTag("gloveL", true); a.pup.setTag("gloveR", true); a.pup.setTag("stars", false); }
+    for (const a of named) hold(a, null);
+    match.tidy();
   }
   function* scene(name, gen) { sceneName = name; callT = 0; cine(true); yield* gen; cine(false); tidy(); shot("live"); }
 
   function* knockdown() {
     const down = pendingDown, up = down.foe, a = down.a; pendingDown = null; fighting = false; down.downs++; tally.downs++;
-    settle(fm); settle(fr); down.state = "down"; refStun = 0; ref.pup.setTag("stars", false);
+    settle(fm); settle(fr); down.state = "down"; refStun = 0; match.ref.pup.setTag("stars", false);
     a.pose = "lie"; a.pup.setTag("stars", true); shot("live");
     tween(0.45, (u) => { a.pitch = (PI / 2) * u * u; put(a, a.rx, a.rz, 0.42 * u + Math.sin(u * PI) * 1.0); }, () => { sfx("punch"); jolt(0.7); fx.shock(V(a.x, FY + 0.05, a.z), 0xffffff, 3, 0.5); });
-    call(pick(["DOWN!", "DOWN GOES " + down.key.toUpperCase() + " JI!"]), 1.3); sfx("gasp"); crowdPose("cheer", 2);
-    const corner = stadium.corners[up.key]; moveTo(up.a, corner[0] * 0.75, corner[1] * 0.75, 1.1, "strut");
-    const coach = down === fm ? amit : sonia; coach.pose = "shock";
-    say(coach, down === fm ? "Get up! Think of the strategy!" : "Beta! Utho beta!", 2.6);
+    call(match.down.call(down), 1.3); sfx("gasp"); crowdPose("cheer", 2);
+    const corner = stadium.corners[up === fm ? "modi" : "rahul"]; moveTo(up.a, corner[0] * 0.75, corner[1] * 0.75, 1.1, "strut");
+    const ref = match.ref, coach = match.down.coach(down); coach.pose = "shock";
+    say(coach, match.down.line(down), 2.6);
     const [rx, rz] = inRing(a.rx, a.rz - 2.8); moveTo(ref, rx, rz, 0.8, "count"); yield 1.2; faceTo(ref, a.rx, a.rz);
     const count = 3 + ((Math.random() * 5) | 0);
     for (let k = 1; k <= count; k++) { ref.pose = "count"; call(String(k), 0.6); sfx("tick"); yield 0.65; }
     tween(0.5, (u) => { a.pitch = (PI / 2) * (1 - u); put(a, a.rx, a.rz, 0.42 * (1 - u)); });
-    a.pose = "guard"; a.pup.setTag("stars", false); coach.pose = "idle"; yield 0.6;
-    call(pick(["HE IS UP!", "NOT FINISHED YET!"]), 1.2); sfx("roar", 1.2); say(a, down.key === "modi" ? "Mitron, I only slipped!" : "I was just checking the floor!", 2);
+    a.pose = match.down.after(down); a.pup.setTag("stars", false); coach.pose = "idle"; yield 0.6;
+    call(pick(["HE IS UP!", "NOT FINISHED YET!"]), 1.2); sfx("roar", 1.2); say(a, match.down.up(down), 2);
     yield 1.0; settle(fm); settle(fr); fighting = true;
   }
 
@@ -664,42 +672,108 @@ function build(ctx) {
     yield* scene("epilogue-comeback", story.afterComeback(d));
   }
 
-  function* bout() {
-    reset(); tally.bouts++;
-    ending = forced || (Math.random() < MODI_ODDS ? "modi" : "vishnu"); forced = null; swing = rand(-16, 16);
-    yield* scene("entrance", story.entrance(d));
-    for (roundNo = 1; roundNo <= 3; roundNo++) {
-      sceneName = "round" + roundNo; roundT = 0; fm.downs = fr.downs = 0; shot("live");
-      for (const a of [modi, rahul]) if (Math.hypot(a.rx, a.rz) > 6) moveTo(a, a === modi ? -4 : 4, 0, 0.8, "guard");
-      call("ROUND " + roundNo, 1.3); sfx("bell"); moveTo(ref, 0, -4.5, 0.7, "raise"); yield 1.2; call("FIGHT!", 0.8); yield 0.5;
-      ref.pose = "idle"; settle(fm); settle(fr); fm.cool = fr.cool = 0.3; fm.wcool = rand(2, 6); fr.wcool = rand(2, 6); fighting = true;
-      while (roundT < api.roundSeconds) {
-        yield 0.05;
-        if (pendingDown) yield* knockdown();
-        if (roundNo === 3 && roundT > api.roundSeconds * 0.75 && fm.state !== "weapon" && fr.state !== "weapon") {
-          yield* finisher(); yield* ending === "modi" ? modiWins() : comeback(); roundNo = 3; return;
-        }
-      }
-      fighting = false; pendingDown = null; settle(fm); settle(fr); refStun = 0; ref.pup.setTag("stars", false);
-      sfx("bell"); call("DING DING!", 1.2); crowdPose("cheer", 1.6); sfx("roar", 1); moveTo(ref, 0, -5, 0.8, "stop"); yield 1.3;
-      if (roundNo < 3) yield* scene("corner" + roundNo, story.cornerBreak(d, roundNo));
+  // one round of free fighting; `until` can end it early once nobody is half way through a move
+  function* fightRound(n, until) {
+    roundNo = n; sceneName = "round" + n; roundT = 0; fm.downs = fr.downs = 0; shot("live");
+    const r = match.ref, busy = () => [fm, fr].some((f) => f.state === "weapon" || f.state === "held");
+    for (const a of [fm.a, fr.a]) if (Math.hypot(a.rx, a.rz) > 6) moveTo(a, a === fm.a ? -4 : 4, 0, 0.8, "guard");
+    call("ROUND " + n, 1.3); sfx("bell"); moveTo(r, 0, match.refBack || -4.5, 0.7, match.refReady || "raise"); yield 1.2; call("FIGHT!", 0.8); yield 0.5;
+    r.pose = (match.refPoses || ["walk", "idle"])[1]; settle(fm); settle(fr); fm.cool = fr.cool = 0.3; fm.wcool = rand(2, 6); fr.wcool = rand(2, 6); fighting = true;
+    while (roundT < api.roundSeconds) {
+      yield 0.05;
+      if (pendingDown) yield* knockdown();
+      if (until && until() && !busy()) return;
     }
   }
-  function* show() { for (;;) yield* bout(); }
+  function stopFight() { fighting = false; pendingDown = null; settle(fm); settle(fr); refStun = 0; match.ref.pup.setTag("stars", false); }
+  function ding() { sfx("bell"); call("DING DING!", 1.2); crowdPose("cheer", 1.6); sfx("roar", 1); }
+
+  // ------------------------------------------------------------------ the first match
+  const neta = {
+    key: "neta", title: "Modi vs Rahul", ref, sides: { A: amit, B: sonia }, banter: story.BANTER, arsenal: ARSENAL, weapons: WEAPONS,
+    target(f, round, t) {
+      const loser = ending === "modi" ? fr : fm, p = clamp(((round - 1) + t) / 3, 0, 1);
+      const path = f === loser ? [100, 72 - swing, 44 - swing * 0.5, 8] : [100, 72 + swing, 55 + swing * 0.5, 36];
+      const i = Math.min(2, Math.floor(p * 3)), u = p * 3 - i;
+      return path[i] + (path[i + 1] - path[i]) * u;
+    },
+    pain: (def, o) => fx.pain(() => head(def.a, 0.7), o.word || pick(OUCH)),
+    stars: () => true, canDrop: () => true,
+    react(def) { sideline(def === fm ? amit : sonia, pick(["facepalm", "shock"])); sideline(def === fm ? sonia : amit, pick(["cheer", "dance"])); },
+    down: {
+      coach: (f) => (f === fm ? amit : sonia), line: (f) => (f === fm ? "Get up! Think of the strategy!" : "Beta! Utho beta!"),
+      call: (f) => pick(["DOWN!", "DOWN GOES " + f.key.toUpperCase() + " JI!"]), up: (f) => (f === fm ? "Mitron, I only slipped!" : "I was just checking the floor!"), after: () => "guard",
+    },
+    chatter() {
+      const r = Math.random();
+      if (r < 0.42) sideline(amit, pick(["angry", "point", "advise", "facepalm"]), pick(story.BANTER.amit));
+      else if (r < 0.84) sideline(sonia, pick(["wave", "shock", "advise", "cheer"]), pick(story.BANTER.sonia));
+      else if (r < 0.92) say(ref, pick(story.BANTER.ref), 1.8);
+      else call(pick(story.COMMENTARY), 1.6, 0);
+    },
+    set() {},
+    reset() {
+      setFighters(modi, "modi", "MODI JI", rahul, "rahul", "RAHUL JI");
+      for (const a of [modi, rahul, ref, amit, sonia]) a.hidden = false;
+      for (const [a, rx, rz] of [[modi, ...stadium.gates.modi], [rahul, ...stadium.gates.rahul], [ref, 0, -4.5]]) {
+        upright(a); put(a, rx, rz); faceTo(a, 0, 0); a.pose = a === ref ? "idle" : "guard"; a.sm = null; a.pup.setTag("stars", false);
+      }
+      vishnu.pup.setTag("chakra", true); put(vishnu, 0, 0);
+    },
+    tidy() {
+      for (const [a, key] of [[amit, "amit"], [sonia, "sonia"]]) { const s = stadium.advisorSpots[key]; upright(a); put(a, s[0], s[1]); faceTo(a, 0, 0); a.pose = "idle"; }
+      for (const a of [modi, rahul]) { a.pup.setTag("gloveL", true); a.pup.setTag("gloveR", true); a.pup.setTag("stars", false); }
+    },
+    *bout() {
+      ending = forced || (Math.random() < MODI_ODDS ? "modi" : "vishnu"); forced = null; swing = rand(-16, 16);
+      yield* scene("entrance", story.entrance(d));
+      for (let n = 1; n <= 3; n++) {
+        yield* fightRound(n, n === 3 ? () => roundT > api.roundSeconds * 0.75 : null);
+        if (n === 3) break;
+        stopFight(); ding(); moveTo(ref, 0, -5, 0.8, "stop"); yield 1.3;
+        yield* scene("corner" + n, story.cornerBreak(d, n));
+      }
+      yield* finisher(); yield* ending === "modi" ? modiWins() : comeback();
+    },
+  };
+
+  // ------------------------------------------------------------------ the second match, and taking turns
+  const hide = (a) => { a.hidden = true; a.pup.hide(); }, unhide = (a) => { a.hidden = false; a.sm = null; };
+  const E = {
+    cast, V, C, FY, LIMIT, root, stadium, fx, hovering, halo, fm, fr, rand, pick,
+    put, inRing, faceTo, upright, moveTo, hopTo, tween, sideline, hide, unhide, setFighters, fightRound, stopFight, ding, scene, cine,
+    sfx, say, call, shot, flash, jolt, crowdPose, confetti, explode, bars, hit, missed, landed, reactTo, prop, head, chest, hand, forward,
+    gates: (u) => stadium.openGates(u), clock: () => clock, roundT: () => roundT, roundSeconds: () => api.roundSeconds, fighting: () => fighting,
+  };
+  const matches = { neta, mathura: createMathura(E) };
+  addSigns("mathura", matches.mathura.signs);
+  const other = () => matches[match.key === "neta" ? "mathura" : "neta"];
+  function use(m) {
+    match = m;
+    for (const a of named) { a.floor = 0; hide(a); }
+    for (const x of Object.values(matches)) x.set(x === m);
+    for (const s of signs) s.sp.visible = s.key === m.key;
+    el.classList.toggle("mathura", m.key === "mathura");
+    $(".ar-next").innerHTML = "Next: " + other().title + "<kbd>N</kbd>";
+  }
+  function* show() { for (;;) { reset(); tally.bouts++; yield* match.bout(); use(other()); } }
 
   function reset() {
     tweens.length = 0; fx.clear(); for (const b of bubbles.splice(0)) b.el.remove();
-    sceneName = ""; fighting = false; pendingDown = null; refStun = 0; roundNo = 1; roundT = 0; fm.hp = fr.hp = 100; fm.streak = fr.streak = 0; bars();
+    sceneName = ""; fighting = false; pendingDown = null; refStun = 0; roundNo = 1; roundT = 0; fm.hp = fr.hp = 100; fm.streak = fr.streak = 0;
     halo.visible = throne.visible = naga.visible = false; hovering.clear(); callEl.textContent = ""; callT = 0; shake = 0; shot("live"); cine(false); stadium.openGates(0);
-    for (const [a, rx, rz] of [[modi, ...stadium.gates.modi], [rahul, ...stadium.gates.rahul], [ref, 0, -4.5]]) {
-      upright(a); put(a, rx, rz); faceTo(a, 0, 0); a.pose = a === ref ? "idle" : "guard"; a.hidden = false; a.sm = null; a.pup.setTag("stars", false);
-    }
-    settle(fm); settle(fr); tidy();
-    vishnu.hidden = true; vishnu.pup.hide(); vishnu.pup.setTag("chakra", true); put(vishnu, 0, 0);
+    for (const a of named) { a.floor = 0; hide(a); }
+    match.reset(); settle(fm); settle(fr); tidy(); bars();
     crowdPose("watch");
   }
   // jump straight to a fresh bout (used for testing)
-  function start(opts = {}) { forced = opts.ending === "modi" || opts.ending === "vishnu" ? opts.ending : null; history.length = 0; wait = 0; reset(); script = show(); }
+  function start(opts = {}) {
+    forced = opts.ending === "modi" || opts.ending === "vishnu" ? opts.ending : null; history.length = 0; wait = 0;
+    use(matches[opts.match] || (forced ? matches.neta : match) || matches[Math.random() < 0.5 ? "neta" : "mathura"]);
+    reset(); script = show();
+  }
+  const onNext = () => start({ match: other().key });
+  $(".ar-next").addEventListener("click", onNext);
 
   function leave() { if (!view) return; view = false; sound.stop(); for (const b of bubbles.splice(0)) b.el.remove(); flashA = 0; flashEl.style.opacity = 0; }
   const onLeave = () => { dismissed = true; leave(); };
@@ -707,7 +781,7 @@ function build(ctx) {
   const DRIVE = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "ShiftLeft", "ShiftRight"]);
   const onKey = (e) => {
     if (!view || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === "KeyX") onLeave(); else if (DRIVE.has(e.code)) { still = 0; leave(); }
+    if (e.code === "KeyX") onLeave(); else if (e.code === "KeyN") onNext(); else if (DRIVE.has(e.code)) { still = 0; leave(); }
   };
   window.addEventListener("keydown", onKey, true);
 
@@ -724,7 +798,7 @@ function build(ctx) {
       for (let i = tweens.length - 1; i >= 0; i--) { const w = tweens[i]; if (!w) continue; w.t += dt; const u = Math.min(1, w.t / w.dur); w.step(u); if (u >= 1) { tweens.splice(tweens.indexOf(w), 1); w.done && w.done(); } }
       wait -= dt; let guard = 0; while (wait <= 0 && guard++ < 8) wait += script.next().value;
       for (const [a, y] of hovering) a.y = y + Math.sin(clock * 1.7) * 0.18;
-      for (const a of [modi, rahul, ref, vishnu, amit, sonia]) if (!a.hidden) animate(a, dt);
+      for (const a of named) if (!a.hidden) animate(a, dt);
       placeHeld();
       fx.update(dt);
       if (crowdT < 1e8 && (crowdT -= dt) <= 0) { crowdT = 1e9; for (const a of crowd) a.pose = "watch"; }
@@ -735,7 +809,7 @@ function build(ctx) {
     if (view) { for (const a of crowd) animate(a, whole); } else if ((idleSkip ^= 1)) { for (const a of crowd) animate(a, whole * 2); }   // half rate from afar
     cast.kit.setLook((ctx.atmosphere.state && ctx.atmosphere.state.clearing) || 0);
     cast.kit.flush();
-    for (const s of signs) s.sp.position.set(s.a.x, s.a.y + 2.1 * s.a.scale + s.a.hy, s.a.z);
+    for (const s of signs) if (s.sp.visible) s.sp.position.set(s.a.x, s.a.y + 2.1 * s.a.scale + s.a.hy, s.a.z);
     if (halo.visible) {
       const h = head(vishnu, 0.35); halo.position.copy(h).addScaledVector(forward(vishnu), -0.55); halo.rotation.set(0, vishnu.yaw, 0); halo.children.forEach((o, i) => { if (i) o.scale.y = 1 + Math.sin(clock * 6 + i) * 0.18; });
     }
@@ -776,12 +850,12 @@ function build(ctx) {
   const api = {
     timeScale: 1, roundSeconds: ROUND_SECONDS, update, frame, start, leave,
     get view() { return view; },
-    get state() { return { view, ending, scene: sceneName, round: roundNo, roundT: +roundT.toFixed(1), fighting, hp: { modi: Math.round(fm.hp), rahul: Math.round(fr.hp) }, tally: { ...tally }, last: history.slice(-6) }; },
+    get state() { return { view, match: match.key, ending, scene: sceneName, round: roundNo, roundT: +roundT.toFixed(1), fighting, hp: { left: Math.round(fm.hp), right: Math.round(fr.hp) }, tally: { ...tally }, last: history.slice(-6) }; },
     dispose() {
       window.removeEventListener("keydown", onKey, true); el.remove(); style.remove(); host.classList.remove("arena-on");
       fx.dispose(); sound.dispose(); cast.kit.dispose(); ctx.scene.remove(root);
       for (const x of owned) x.dispose && x.dispose();
-      stadium.dispose(); props.dispose();
+      stadium.dispose(); props.dispose(); matches.mathura.dispose();
       for (const s of signs) { s.sp.material.map.dispose(); s.sp.material.dispose(); }
     },
   };
