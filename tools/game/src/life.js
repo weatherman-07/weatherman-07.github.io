@@ -34,6 +34,7 @@ const ACT = {
   spectator: [[0, 0], [16.8, 0], [17.6, 0.3], [18.8, 0.8], [19.6, 1], [21.8, 1], [22.8, 0.35], [23.6, 0], [24, 0]],
 };
 const KIND_ACT = { devotee: "devotee", woman: "people", aunty: "people", uncle: "people", cyclist: "people", kid: "kid", chaiwala: "vendor", customer: "vendor", butterfly: "butterfly" };
+const HOME_X = ["x0", "hx0", "goalX", "stepX", "tx"], HOME_Z = ["z0", "hz0", "goalZ", "stepZ", "tz"];     // where an agent considers "home" (moved with it when it is relocated at spawn)
 const curve = (pts, h) => { for (let i = 1; i < pts.length; i++) if (h <= pts[i][0]) { const a = pts[i - 1], b = pts[i], u = (h - a[0]) / (b[0] - a[0] || 1); return a[1] + (b[1] - a[1]) * u; } return pts[pts.length - 1][1]; };
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -109,6 +110,25 @@ async function buildLife(ctx) {
     },
   };
 
+  // ------------------------------------------------------------------ off limits (life-nogo.js)
+  // Nobody on foot may stand on the two fight stages (deck, steps, 6 m ringside apron) or the two colossus plinths. Spawn spots and paths already steer clear
+  // (life-nav.js); this catches the rest: shoved by the car, a kid chasing the player, a physics body pushed about, a pandit's step. An agent found inside is put
+  // back on the nearest legal spot: it slides out when somebody can see it, and is moved at once when it is off camera.
+  const nogo = nav.noGo, safe = { x: 0, z: 0 }, guard = nogo.count > 0; let moved = 0;
+  const airborne = (a) => a.kind === "butterfly" || a.kind === "bat" || ((a.kind === "bird" || a.kind === "egret") && a.state === "fly");
+  const keepOff = (a, dt, hidden, rehome) => {
+    if (!guard || airborne(a) || !nogo.inside(a.x, a.z, 0)) return false;
+    nogo.push(a.x, a.z, a.r + 0.35, safe);
+    let nx = safe.x, nz = safe.z;
+    if (hidden === undefined) hidden = !visible(a, a.d);
+    if (!hidden) { const dx = nx - a.x, dz = nz - a.z, d = Math.sqrt(dx * dx + dz * dz), st = 4.5 * Math.max(dt, 0.016); if (d > st) { nx = a.x + (dx / d) * st; nz = a.z + (dz / d) * st; } }
+    const mx = nx - a.x, mz = nz - a.z; a.x = nx; a.z = nz; moved++;
+    if (a.run && !a.bump) { a.ox += mx; a.oz += mz; }                                   // path walkers: the lateral offset carries the correction
+    if (a.body && a.bodyOn) { try { const t = a.body.translation(); a.body.setTranslation({ x: nx, y: t.y, z: nz }, true); a.body.setLinvel({ x: 0, y: 0, z: 0 }, true); } catch (e) { /* body gone */ } }
+    if (rehome) { for (const k of HOME_X) if (a[k] !== undefined) a[k] += mx; for (const k of HOME_Z) if (a[k] !== undefined) a[k] += mz; }   // at spawn: the post moves too
+    return true;
+  };
+
   // ------------------------------------------------------------------ populate (each part is isolated)
   const parts = [];
   const add = (name, fn) => { try { const r = fn(env); if (r && r.update) parts.push({ name, p: r, errors: 0 }); } catch (e) { console.error("[life] " + name + " failed to build", e); } };
@@ -121,6 +141,9 @@ async function buildLife(ctx) {
   add("ambient", spawnAmbient);
   try { offs.push(wireAnimalEvents(env)); } catch (e) { console.error("[life] animal events", e); }
 
+  // anybody who was placed on forbidden ground is relocated before the first frame (with its home post)
+  for (const a of agents) { try { keepOff(a, 0, true, true); } catch (e) { /* ignore */ } }
+  if (moved) console.info("[life] " + moved + " agent(s) moved off the fight stages at spawn");
   // initial transforms so the first finalize writes everything at the right place
   for (const a of agents) { try { applyRoot(a); } catch (e) { /* ignore */ } }
   kit.finalize();
@@ -172,6 +195,7 @@ async function buildLife(ctx) {
 
   const api = {
     kit, env, nav, agents, bubbles, fx, pandits: env.pandits,
+    get offLimitsFixes() { return moved; },            // how many times an agent had to be pushed off the stages at runtime (debugging; paths and spawn spots avoid them already)
     update(dt, t) {
       if (disposed) return;
       env.dt = dt; env.time = t; frame++;
@@ -196,8 +220,8 @@ async function buildLife(ctx) {
           const want = env.act[a.actKey] > a.thr;
           if (want === a.away && (a.d > 70 || !visible(a, d))) { a.away = !want; if (a.away) { hideAgent(a); a.lod = 2; } }
         }
-        if (a.away) continue;
-        if (lod === 2) { if (a.awake || !a.pup.hidden) hideAgent(a); a.lod = 2; continue; }
+        if (a.away) { if (guard && ((frame + a.id) & 31) === 0) keepOff(a, 0, true); continue; }
+        if (lod === 2) { if (a.awake || !a.pup.hidden) hideAgent(a); a.lod = 2; if (guard && ((frame + a.id) & 31) === 0) keepOff(a, 0, true); continue; }
         let step = dt;
         if (lod === 1) { a.acc += dt; if ((frame + a.id) % 3 !== 0 && a.awake) continue; step = Math.min(a.acc, 0.25); a.acc = 0; } else if (a.acc > 0) { step = Math.min(dt + a.acc, 0.25); a.acc = 0; }
         if (!a.awake && a.onEvent) {                      // waking up near the player: catch up with a show that started (or ended) while far away
@@ -205,7 +229,7 @@ async function buildLife(ctx) {
           else if (!env.show.on && a.spectate) { try { a.onEvent(a, env, "showEnd"); } catch (e) { /* ignore */ } }
         }
         a.lod = lod; a.awake = true;
-        try { if (!a.def.sensor) env.separate(a, step); a.think(a, env, step); a.render(a, env, step); }
+        try { if (!a.def.sensor) env.separate(a, step); a.think(a, env, step); if (guard) keepOff(a, step); a.render(a, env, step); }
         catch (e) { if ((a.errs = (a.errs || 0) + 1) <= 2) console.error("[life] agent " + a.kind, e); if (a.errs >= 3) { a.think = () => {}; a.render = () => {}; hideAgent(a); } }
       }
       for (const h of hooks) { try { h(dt); } catch (e) { /* a broken hook must not stop the show */ } }

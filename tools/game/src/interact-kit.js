@@ -361,7 +361,7 @@ export function createKit(ctx) {
   };
 
   return {
-    THREE, ctx, RAPIER, group, rng, rand, pick, H, BR, lvl, qf, own, on, later, roads, paths, pathAt, roadPoint, roadDist, virtualRoads, occ, steles: [], claim, free, clearAbove, blocked, clearBrush, flushBrush, findSpot, roadSpot, footprint, slopeAt, inWater,
+    THREE, ctx, RAPIER, group, rng, rand, pick, H, BR, lvl, qf, own, on, later, roads, paths, pathAt, roadPoint, roadDist, virtualRoads, occ, steles: [], statics, claim, free, clearAbove, blocked, clearBrush, flushBrush, findSpot, roadSpot, footprint, slopeAt, inWater,
     std, geo, mats, merged, mat4, lathe, spline, stoneCol, deco, canvasTex, noiseFill, fontsReady, dynBody, fixedBody, kinBody, addCollider, joint, addStatic, removeBody,
     lamp, unlamp, propSet, car, dispose, yawQ, uni, tick, fx: null, bodies, owned,
   };

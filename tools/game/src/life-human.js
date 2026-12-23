@@ -75,8 +75,8 @@ export function buildHuman(o = {}) {
     if (pd.tilak === "vaishnava") { for (const sx of [-1, 1]) M(head, "box", [sx * 0.03, 0.255, -0.143], [0.016, 0.085, 0.012], [0.42, 0, 0], "white"); M(head, "box", [0, 0.255, -0.146], [0.012, 0.075, 0.012], [0.42, 0, 0], "red"); }
     else { for (let k = 0; k < 3; k++) { const y = 0.222 + k * 0.021, z = -(Math.sqrt(Math.max(0.0004, 0.0256 - 0.0009 - (y - 0.17) * (y - 0.17))) + 0.003); M(head, "box", [0, y, z], [0.095, 0.011, 0.012], [0.45, 0, 0], "white"); } M(head, "sph", [0, 0.262, -0.1245], [0.022, 0.022, 0.016], null, "red"); }
     if (pd.glasses) {
-      for (const sx of [-1, 1]) { M(head, "tor", [sx * 0.072, 0.2, -0.153], [0.088, 0.02, 0.088], [Math.PI / 2, 0, 0], "frame"); M(head, "box", [sx * 0.124, 0.205, -0.085], [0.011, 0.011, 0.15], [0, sx * 0.55, 0], "frame"); }
-      M(head, "box", [0, 0.205, -0.157], [0.04, 0.011, 0.011], null, "frame");
+      for (const sx of [-1, 1]) { M(head, "tor", [sx * 0.072, 0.2, -0.153], [0.088, 0.02, 0.088], [Math.PI / 2, 0, 0], "rim"); M(head, "box", [sx * 0.124, 0.205, -0.085], [0.011, 0.011, 0.15], [0, sx * 0.55, 0], "rim"); }
+      M(head, "box", [0, 0.205, -0.157], [0.04, 0.011, 0.011], null, "rim");
     }
     const ms = b.J("ms", torso, [0, 0.37, -0.3], [0.7, 0, 0]);
     M(ms, "box", [0, -0.024, 0], [0.4, 0.016, 0.105], null, "wood"); M(ms, "box", [0, 0.026, 0], [0.4, 0.016, 0.105], null, "wood");
@@ -154,7 +154,7 @@ export function humanPalette(rng, o = {}) {
     skin, hair: o.grey ? 0xcfc9bc : 0x16110d, beard: 0xe9e4d8, top: woman ? rng.pick(SARIS) : shirt, bottom: woman ? sari : (o.bottom !== undefined ? o.bottom : 0xf1ecdc), trim: woman ? 0xffd54a : rng.pick([0xc2271a, 0x2c5be0, 0xffd54a]),
     legs: woman || o.outfit === "dhoti" || o.outfit === "lungi" || o.outfit === "shorts" || o.outfit === "robe" ? skin : (o.legs || 0xe6dfc8), foot: o.shoes || skin, dark: 0x120d0a, red: 0xc2271a, flower: 0xff9a1a, clay: 0xb5532a, flame: 0xffa43a,
     turban: rng.pick([0xc2271a, 0xff8a1f, 0xffc21a, 0xe0407a, 0xefe9d6]), wood: 0x6b4a2a, umbrella: rng.pick([0xc2271a, 0xffd60a, 0x2c5be0, 0xff8a1f]), tyre: 0x1a1a1a, frame: rng.pick([0x1b1b1b, 0xc2271a, 0x2c5be0]),
-    lamp: 0xffe2a0, star: 0xffe45a, basket: 0xb88a4a, eyeW: 0xf0ece0, white: 0xf2eee2, accent: 0xc2271a, accent2: 0xffd54a, leaf: 0xe8d9a0, leaf2: 0xd2bf80, cord: 0xb3202a, frame: 0x2a2018,
+    lamp: 0xffe2a0, star: 0xffe45a, basket: 0xb88a4a, eyeW: 0xf0ece0, white: 0xf2eee2, accent: 0xc2271a, accent2: 0xffd54a, leaf: 0xe8d9a0, leaf2: 0xd2bf80, cord: 0xb3202a, rim: 0x2a2018,
   };
   p.sleeve = o.longSleeves ? p.top : (woman ? p.top : o.bare ? skin : p.top); p.arm = o.longSleeves ? p.top : skin;
   if (o.bare) p.top = skin;

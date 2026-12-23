@@ -1,19 +1,16 @@
-// Scholar's stations (owner: interactions agent): one per blog writeup. At each zone a pandit (agent G, life) hands you the writeup.
-//   * a carved stone lectern (vyasa peetham) on a low platform with a ramp on the approach side, two brass standing lamps and a lit oil lamp
-//   * a glowing palm-leaf manuscript bundle on the lectern (bright and warm until visited, then dim and calm)
-//   * the carved title stele with the post title on a glowing plate (canvas texture), stamped when visited
-//   * a slim warm beacon (a thin additive column at night, a faint warm haze by day), embers rising from the lamps, a ring of diyas
-// Exposes kit.zoneAnchors[i] = { pandit:{x,y,z,yaw}, lectern:{x,y,z,top,yaw}, platform:{...} } for the life agent.
-// Everything that glows follows ctx.clock (lampLevel / daylight) so the stations also look right in daylight.
-// Reacts to zone:enter (lamp flare, sparks), progress:reset and cleared (every station flares up). No flowers: those belong to the world.
+// Writeup zones (owner: interactions agent): one per blog writeup. A zone is simply a pandit standing there (agent G, life, builds him and reads
+// kit.zoneAnchors[i].pandit); everything here is light dressing and NOTHING solid: no platform, ramp, lectern, lamp stand or stele, no static collider at all.
+//   * a floating palm-leaf manuscript beside the pandit (glows warmly until the zone is visited, then dims) and a few diyas on the ground
+//   * a slim warm beam that fades out high up, so zones can be spotted from afar (a thin glowing column at night, a faint warm haze by day)
+//   * a title bubble (billboard sprite) floating above his head with the post title; it grows with distance and is stamped VISITED once read
+// Everything that glows follows ctx.clock (lampLevel / daylight). Reacts to zone:enter (lamp flare, sparks), progress:reset and cleared.
+// kit.zoneAnchors[i] = { pandit:{x,y,z,yaw}, lectern:{...}, platform:{...} } (lectern and platform just point at the pandit).
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { TAU, yawQ } from "./interact-kit.js";
+import { TAU, smooth } from "./interact-kit.js";
 
 const BLEND_ADD = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor };
 const BLEND_PREMUL = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
-const cA = new THREE.Color(), cB = new THREE.Color();
+const cA = new THREE.Color();
 
 // ------------------------------------------------------------------ shaders
 const BEAM_VERT = /* glsl */`
@@ -133,29 +130,29 @@ function drawPlate(g, w, h, zone, vis, total) {
     for (const l of s.lines) { g.fillText(l, w / 2, sy); sy += s.size * 1.22; }
   }
   g.strokeStyle = warm; g.lineWidth = 2; g.beginPath(); g.moveTo(w * 0.3, h - 112); g.lineTo(w * 0.7, h - 112); g.stroke();
-  g.fillStyle = warm; g.font = '40px "Permanent Marker", cursive'; g.fillText(vis ? "read it again" : "drive in to open the writeup", w / 2, h - 66);
+  g.fillStyle = warm; g.font = '40px "Permanent Marker", cursive'; g.fillText(vis ? "read it again" : "meet the pandit", w / 2, h - 66);
   if (vis) {   // passport-style stamp, tucked into the lower right corner so the title stays readable
     g.save(); g.translate(w * 0.8, h * 0.78); g.rotate(-0.2); g.globalAlpha = 0.9; g.strokeStyle = "#ff8a1f"; g.fillStyle = "#ff8a1f"; g.lineWidth = 5;
     g.font = '58px "Permanent Marker", cursive'; const tw = g.measureText("VISITED").width; g.strokeRect(-tw / 2 - 14, -56, tw + 28, 78);
     g.shadowColor = "rgba(255,120,20,0.8)"; g.shadowBlur = 10; g.fillText("VISITED", 0, 0); g.restore();
   }
 }
-function drawMedal(g, w, vis) {
-  g.clearRect(0, 0, w, w); const c = w / 2;
-  g.beginPath(); g.arc(c, c, c - 8, 0, TAU); g.fillStyle = vis ? "rgba(48,32,6,0.96)" : "rgba(10,8,4,0.96)"; g.fill();
-  g.lineWidth = 13; g.strokeStyle = vis ? "#ffd04a" : "#ff8a1f"; g.stroke();
-  g.lineCap = "round"; g.lineJoin = "round";
-  if (vis) { g.lineWidth = 24; g.strokeStyle = "#fff1b0"; g.beginPath(); g.moveTo(c * 0.5, c * 1.02); g.lineTo(c * 0.86, c * 1.36); g.lineTo(c * 1.5, c * 0.66); g.stroke(); }
-  else {
-    g.fillStyle = "#ffd60a"; g.beginPath(); g.moveTo(c, c * 0.4); g.bezierCurveTo(c * 1.55, c * 0.95, c * 1.38, c * 1.55, c, c * 1.55); g.bezierCurveTo(c * 0.62, c * 1.55, c * 0.45, c * 0.95, c, c * 0.4); g.fill();
-    g.fillStyle = "#fff6c8"; g.beginPath(); g.ellipse(c, c * 1.28, c * 0.16, c * 0.24, 0, 0, TAU); g.fill();
-  }
+
+// ------------------------------------------------------------------ the title bubble: a billboard above the pandit (rounded panel + tail, transparent corners)
+const BUB_W = 1024, BUB_H = 728, BUB_BODY = 640;
+const roundRectPath = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r); g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h); g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r); g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath(); };
+function drawBubble(g, zone, vis, total) {
+  g.clearRect(0, 0, BUB_W, BUB_H);
+  g.save(); roundRectPath(g, 0, 0, BUB_W, BUB_BODY, 26); g.clip(); drawPlate(g, BUB_W, BUB_BODY, zone, vis, total); g.restore();
+  const gold = vis ? "#ffcf55" : "#ffd60a", cx = BUB_W / 2;
+  g.beginPath(); g.moveTo(cx - 56, BUB_BODY - 4); g.lineTo(cx, BUB_H - 6); g.lineTo(cx + 56, BUB_BODY - 4); g.closePath(); g.fillStyle = "#0b0906"; g.fill();
+  g.lineWidth = 7; g.lineJoin = "round"; g.strokeStyle = gold; g.beginPath(); g.moveTo(cx - 56, BUB_BODY - 8); g.lineTo(cx, BUB_H - 9); g.lineTo(cx + 56, BUB_BODY - 8); g.stroke();
 }
 
-
-// ------------------------------------------------------------------ station dimensions (station-local frame: origin = platform centre at ground reference height,
-// +Z = towards the approach (away from the landmark), -Z = towards the landmark; the pandit stands at -Z behind the lectern and faces +Z)
-const PW = 4.8, PD = 4.2, PH = 0.34, RL = 1.4, LZ = -0.35, PZ = -1.7, DESK = 0.36;
+// ------------------------------------------------------------------ a zone = a pandit standing there (agent G builds him) + light, non-colliding dressing only:
+// a floating palm-leaf manuscript and a few diyas beside him, a slim fading beam and a title bubble above his head. No static colliders at all.
+const PZ = 1.7;   // the pandit stands this far from the chosen site centre, towards the landmark (the same x,z as before)
+const BUBBLE_UP = 3.7, BUBBLE_W = 3.6;
 
 export async function createZones(kit) {
   const { ctx, H, uni } = kit;
@@ -163,31 +160,25 @@ export async function createZones(kit) {
   kit.zoneAnchors = kit.zoneAnchors || [];
   if (!zones || !zones.length) return null;
   await kit.fontsReady;
-  const fx = () => kit.fx, clock = ctx.clock, RAP = kit.RAPIER, CD = RAP.ColliderDesc, m4 = kit.mat4;
+  const fx = () => kit.fx, clock = ctx.clock, m4 = kit.mat4;
   const lowQ = kit.lvl === "low", total = zones.length;
   const lampLvl = () => (clock && typeof clock.lampLevel === "number" ? clock.lampLevel : 1);
   const dayLvl = () => (clock && typeof clock.daylight === "number" ? clock.daylight : 0);
 
-  // shared geometry
+  // shared geometry / materials
   const beamGeo = kit.own(new THREE.CylinderGeometry(1.25, 0.34, 1, 24, 1, true)); beamGeo.translate(0, 0.5, 0);
   const diyaBowl = kit.own(kit.lathe([[0, 0], [0.07, 0], [0.15, 0.03], [0.2, 0.09], [0.18, 0.125], [0.13, 0.1], [0.0, 0.085]], 12));
-  const deepamGeo = kit.own(kit.lathe([[0, 0], [0.3, 0], [0.33, 0.05], [0.22, 0.11], [0.07, 0.2], [0.05, 0.5], [0.1, 0.58], [0.05, 0.66], [0.05, 0.98], [0.11, 1.04], [0.25, 1.12], [0.28, 1.21], [0.2, 1.25], [0.1, 1.19], [0, 1.16]], 14));
-  const topGeo = kit.own(new THREE.PlaneGeometry(PW - 0.04, PD - 0.04).rotateX(-Math.PI / 2));
-  const topTex = kit.canvasTex(512, 448, (g, w, h) => {   // flagstones with a painted vermilion and cream border
-    g.fillStyle = "#6a6557"; g.fillRect(0, 0, w, h);
-    const cell = 64; for (let y = 0; y < h; y += cell) for (let x = 0; x < w; x += cell) { const v = 96 + ((x / cell * 7 + y / cell * 13) % 5) * 7; g.fillStyle = `rgb(${v},${v - 4},${v - 14})`; g.fillRect(x + 2, y + 2, cell - 4, cell - 4); }
-    g.strokeStyle = "rgba(20,16,10,0.55)"; g.lineWidth = 3; for (let x = 0; x <= w; x += cell) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } for (let y = 0; y <= h; y += cell) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-    g.lineWidth = 26; g.strokeStyle = "#7e2716"; g.strokeRect(13, 13, w - 26, h - 26); g.lineWidth = 5; g.strokeStyle = "#d8cfae"; g.strokeRect(32, 32, w - 64, h - 64);
-    g.strokeStyle = "rgba(216,207,174,0.9)"; g.lineWidth = 4; g.strokeRect(46, 46, w - 92, h - 92);
-  }, { aniso: 8 });
-  const topMat = kit.own(new THREE.MeshStandardMaterial({ map: topTex, roughness: 0.82, metalness: 0.0 }));
+  const jit = (k) => Math.sin(k * 12.9898) * 0.5 + Math.sin(k * 78.233) * 0.5;
+  const leafParts = [], frameParts = [];   // the manuscript bundle (the leaves glow, boards and cord do not): built once, shared by every zone
+  for (let k = 0; k < 9; k++) leafParts.push({ g: new THREE.BoxGeometry(0.98, 0.014, 0.23), c: () => cA.setHex(k % 2 ? 0xf1dfa2 : 0xe6d08a), m: m4(jit(k) * 0.016, 0.006 + k * 0.0142 - 0.06, jit(k + 9) * 0.012, 0, jit(k + 3) * 0.03, 0) });
+  frameParts.push({ g: new THREE.BoxGeometry(1.04, 0.026, 0.28), c: 0x3a2412, m: m4(0, -0.074, 0) }, { g: new THREE.BoxGeometry(1.04, 0.026, 0.28), c: 0x3a2412, m: m4(0, 0.085, 0) },
+    { g: new THREE.BoxGeometry(0.03, 0.18, 0.3), c: 0xc2271a, m: m4(-0.22, 0.006, 0) }, { g: new THREE.BoxGeometry(0.03, 0.18, 0.3), c: 0xc2271a, m: m4(0.28, 0.006, 0) }, { g: new THREE.SphereGeometry(0.05, 8, 6), c: 0xc2271a, m: m4(-0.22, 0.11, 0.12) });
+  const leafGeo = kit.merged(leafParts), frameGeo = kit.merged(frameParts), frameMat = kit.std({ vertexColors: true, roughness: 0.7, emissive: 0x1a0e04, emissiveIntensity: 0.5 });
   const Zs = [];
-  const toW = (lx, lz, th, sx, sz) => [sx + lx * Math.cos(th) + lz * Math.sin(th), sz - lx * Math.sin(th) + lz * Math.cos(th)];
-  const prevOf = (i) => (i > 0 ? zones[i - 1] : (ctx.world.spawn || { x: 0, z: 0 }));
-
   const ownKeep = (zone) => (k) => Math.hypot(k.x - zone.x, k.z - zone.z) < k.r;   // a keepOut circle that holds the zone slot belongs to that landmark
-  // ---- pass 1: where each station stands: on the landmark side of the zone (forward = zone.yaw), clear of structures, the rest of the floor stays open
-  const stations = zones.map((zone) => {
+
+  // ---- where the pandit stands: on the landmark side of the zone (forward = zone.yaw), clear of world structures (physics rays); same choice as round 4
+  const sites = zones.map((zone) => {
     const R = zone.radius, th = zone.yaw, fx_ = -Math.sin(th), fz_ = -Math.cos(th), rx = Math.cos(th), rz = -Math.sin(th);
     const cands = [];
     for (const A of [0.5, 0.42, 0.58, 0.3, 0.66, 0.15, 0]) for (const L of [0, 0.3, -0.3, 0.5, -0.5]) cands.push({ A: A * R, L: L * R, s: Math.abs(A - 0.5) * 0.7 + Math.abs(L) * 1.1 });
@@ -196,186 +187,89 @@ export async function createZones(kit) {
       const x = zone.x + fx_ * c.A + rx * c.L, z = zone.z + fz_ * c.A + rz * c.L;
       if (kit.free(x, z, 2.7, { inZone: true, onRoad: true, slope: 1.0, keepK: 0.3, keepSkip: ownKeep(zone) })) { kit.claim(x, z, 3.4); return { x, z }; }
     }
-    const x = zone.x + fx_ * 0.5 * R, z = zone.z + fz_ * 0.5 * R; kit.claim(x, z, 3.4); console.warn("[zones] station " + zone.index + ": no clear spot, using the landmark side anyway"); return { x, z, fallback: true };
-  });
-  // ---- pass 2: the title steles flank the arrival side (before the whole zone circle is claimed)
-  const spots = zones.map((zone) => {
-    const pv = prevOf(zone.index); let bx = pv.x - zone.x, bz = pv.z - zone.z; const bl = Math.hypot(bx, bz) || 1; bx /= bl; bz /= bl;
-    const base = Math.atan2(bz, bx) + 0.85;
-    const cands = []; for (let k = 0; k < 24; k++) for (const d of [zone.radius + 2.2, zone.radius + 3.6, zone.radius + 5.2]) { let da = ((k * TAU / 24 - base) % TAU + TAU) % TAU; if (da > Math.PI) da = TAU - da; cands.push({ a: k * TAU / 24, d, score: da + (d - zone.radius) * 0.12 }); }
-    cands.sort((p, q) => p.score - q.score);
-    for (const cd of cands) {
-      const x = zone.x + Math.cos(cd.a) * cd.d, z = zone.z + Math.sin(cd.a) * cd.d;
-      if (kit.free(x, z, 2.5, { inZone: true, slope: 0.9, keepK: 0.35, roadGap: 1.6, keepSkip: ownKeep(zone) })) { kit.claim(x, z, 3.0); return { x, z, bx, bz }; }
-    }
-    const x = zone.x + Math.cos(base) * (zone.radius + 1.2), z = zone.z + Math.sin(base) * (zone.radius + 1.2); kit.claim(x, z, 3.1); console.warn("[zones] no free spot for the stele of zone " + zone.index + ", using the rim"); return { x, z, bx, bz, fallback: true };
+    const x = zone.x + fx_ * 0.5 * R, z = zone.z + fz_ * 0.5 * R; kit.claim(x, z, 3.4); console.warn("[zones] pandit site " + zone.index + ": no clear spot, using the landmark side anyway"); return { x, z, fallback: true };
   });
   zones.forEach((zone) => kit.claim(zone.x, zone.z, zone.radius + 2.5));
 
-  function build(zone, st, spot) {
-    const R = zone.radius, i = zone.index, th = zone.yaw;
+  function build(zone, site) {
+    const R = zone.radius, i = zone.index, th = zone.yaw, fwx = -Math.sin(th), fwz = -Math.cos(th);
     const grp = new THREE.Group(); grp.position.set(zone.x, zone.y, zone.z); grp.name = "zone-" + i; kit.group.add(grp);
     const Z = { zone, grp, vis: ctx.progress.has(i) ? 1 : 0, surge: 0, erupt: -1, lamps: [], flames: [], boost: [] };
     const shared = { uTime: uni.uTime, uFog: uni.uFog, uCalm: uni.uCalm };
-
-    // ================= the station =================
-    const sx = st.x, sz = st.z, fp = kit.footprint(sx, sz, 2.7), y0 = fp.max + 0.02, top = y0 + PH, below = y0 - fp.min + 0.45;
-    const Mst = new THREE.Matrix4().makeTranslation(sx, y0, sz).multiply(new THREE.Matrix4().makeRotationY(th));
-    const WP = (lx, ly, lz) => new THREE.Vector3(lx, ly, lz).applyMatrix4(Mst);                 // station-local -> world (build time only)
-    const PM = (lx, ly, lz, rx = 0, ry = 0, rz = 0, s = 1) => Mst.clone().multiply(m4(lx, ly, lz, rx, ry, rz, s));
-    const scL = kit.stoneCol(i * 7.3 + 2, 0x7e7867, 0x3f5a30, 0.12), sc = (x, y, z) => scL(x - sx, y - y0, z - sz);
-    const loc = (x, z) => { const dx = x - sx, dz = z - sz, c = Math.cos(th), s = Math.sin(th); return [dx * c - dz * s, dx * s + dz * c]; };   // world -> station-local x,z
-    const stone = [], brass = [], wood = [], paint = [];
-    const box = (arr, w, h, d, lx, ly, lz, c, r = 0.05) => arr.push({ g: new RoundedBoxGeometry(w, h, d, 2, r), c, m: PM(lx, ly + h / 2, lz) });
-    // platform: flagstones with a painted border; foundation down to the lowest ground under it
-    box(stone, PW + 0.2, below, PD + 0.2, 0, -below, 0, sc, 0.06);
-    box(stone, PW, PH, PD, 0, 0, 0, sc, 0.07);
-    { const tp = new THREE.Mesh(topGeo, topMat); tp.matrixAutoUpdate = false; tp.matrix.copy(Mst).multiply(m4(0, PH + 0.004, 0)); tp.receiveShadow = true; tp.name = "station-floor"; kit.group.add(tp); tp.updateMatrixWorld(true); }
-    for (let k = 0; k < 2; k++) box(stone, 3.1, PH * (2 - k) / 3, 0.46, 0, 0, PD / 2 + 0.23 + 0.46 * k, sc, 0.04);          // visible steps (the collider is a smooth ramp)
-    for (const sx_ of [-1, 1]) for (const sz_ of [-1, 1]) { box(stone, 0.2, 0.6, 0.2, sx_ * (PW / 2 - 0.22), PH, sz_ * (PD / 2 - 0.22), sc, 0.04); brass.push({ g: new THREE.SphereGeometry(0.12, 8, 6), c: 0xd9a441, m: PM(sx_ * (PW / 2 - 0.22), PH + 0.7, sz_ * (PD / 2 - 0.22)) }); }
-    // the lectern (vyasa peetham): lotus-petal base, carved body, cornice, slanted desk, front emblem. Built in its own frame (scaled up a little: chunky, toy-like)
-    const LS = 1.2, LM = Mst.clone().multiply(m4(0, PH, LZ, 0, 0, 0, LS));
-    const lbox = (arr, w, h, d, lx, ly, lz, c, r = 0.04) => arr.push({ g: new RoundedBoxGeometry(w, h, d, 2, r), c, m: LM.clone().multiply(m4(lx, ly + h / 2, lz)) });
-    lbox(stone, 1.6, 0.2, 1.34, 0, 0, 0, sc, 0.05); lbox(stone, 1.22, 0.5, 1.02, 0, 0.2, 0, sc, 0.05); lbox(stone, 1.46, 0.1, 1.2, 0, 0.7, 0, sc, 0.04);
-    for (const sg of [-1, 1]) { lbox(stone, 0.12, 0.62, 1.1, sg * 0.66, 0.18, 0, sc, 0.03); lbox(stone, 1.3, 0.62, 0.12, 0, 0.18, sg * 0.5, sc, 0.03); }
-    for (let k = -2; k <= 2; k++) for (const sg of [-1, 1]) paint.push({ g: new THREE.ConeGeometry(0.075, 0.2, 6), c: k % 2 ? 0xff8a1f : 0xefe9d6, m: LM.clone().multiply(m4(k * 0.2, 0.31, sg * 0.58)) });   // carved petal band (painted saffron / cream)
-    paint.push({ g: new THREE.CylinderGeometry(0.2, 0.2, 0.04, 20).rotateX(Math.PI / 2), c: 0xc2271a, m: LM.clone().multiply(m4(0, 0.46, 0.55)) });
-    brass.push({ g: new THREE.TorusGeometry(0.2, 0.025, 6, 20), c: 0xd9a441, m: LM.clone().multiply(m4(0, 0.46, 0.57)) });
-    const deskM = LM.clone().multiply(m4(0, 0.95, 0, -DESK, 0, 0));          // slanted reading desk: the +Z edge is higher, so it faces the pandit
-    wood.push({ g: new RoundedBoxGeometry(1.34, 0.1, 1.06, 2, 0.03), c: (x, y, z) => cA.setHex(0x6a4424).multiplyScalar(0.85 + 0.2 * Math.sin(x * 11 + z * 9)), m: deskM.clone() });
-    wood.push({ g: new THREE.BoxGeometry(1.34, 0.08, 0.07), c: 0x4a2e15, m: deskM.clone().multiply(m4(0, 0.08, -0.5)) });
-    for (const sg of [-1, 1]) { stone.push({ g: new RoundedBoxGeometry(0.16, 0.34, 0.9, 2, 0.03), c: sc, m: LM.clone().multiply(m4(sg * 0.5, 0.86, 0, -DESK * 0.5, 0, 0)) }); brass.push({ g: new THREE.SphereGeometry(0.09, 8, 6), c: 0xf0cd68, m: LM.clone().multiply(m4(sg * 0.64, 1.0, 0.18)) }); }
-    // palm-leaf manuscript on the desk: pale straw leaves between two boards, tied with a red cord (the leaves glow)
-    const Mm = deskM.clone().multiply(m4(0, 0.1, 0.03));
-    const leafParts = [], jit = (k) => Math.sin(k * 12.9898 + i * 4.1) * 0.5 + Math.sin(k * 78.233) * 0.5;
-    for (let k = 0; k < 9; k++) leafParts.push({ g: new THREE.BoxGeometry(0.98, 0.014, 0.23), c: (x, y, z) => cA.setHex(k % 2 ? 0xf1dfa2 : 0xe6d08a), m: Mm.clone().multiply(m4(jit(k) * 0.016, 0.006 + k * 0.0142, jit(k + 9) * 0.012, 0, jit(k + 3) * 0.03, 0)) });
-    wood.push({ g: new THREE.BoxGeometry(1.04, 0.026, 0.28), c: 0x3a2412, m: Mm.clone().multiply(m4(0, -0.014, 0)) }, { g: new THREE.BoxGeometry(1.04, 0.026, 0.28), c: 0x3a2412, m: Mm.clone().multiply(m4(0, 0.145, 0)) });
-    paint.push({ g: new THREE.BoxGeometry(0.03, 0.18, 0.3), c: 0xc2271a, m: Mm.clone().multiply(m4(-0.22, 0.066, 0)) }, { g: new THREE.BoxGeometry(0.03, 0.18, 0.3), c: 0xc2271a, m: Mm.clone().multiply(m4(0.28, 0.066, 0)) }, { g: new THREE.SphereGeometry(0.05, 8, 6), c: 0xc2271a, m: Mm.clone().multiply(m4(-0.22, 0.17, 0.12)) });
-    // two brass standing lamps (deepam) flanking the approach side of the lectern
-    const lampPos = [];
-    for (const sg of [-1, 1]) { const lx = sg * 1.9, lz = 1.0; brass.push({ g: deepamGeo, c: (x, y) => cA.setHex(y - top > 1.0 ? 0xf0cd68 : 0xd9a441), m: PM(lx, PH, lz) }); lampPos.push(WP(lx, PH + 1.3, lz)); }
-    // a small brass oil lamp on the low edge of the desk
-    const oilP = WP(0.55, PH + 0.95 * LS, LZ - 0.4);
-    brass.push({ g: kit.lathe([[0, 0], [0.09, 0], [0.12, 0.03], [0.1, 0.07], [0.04, 0.05], [0, 0.04]], 10), c: 0xf0cd68, m: new THREE.Matrix4().makeTranslation(oilP.x, oilP.y - 0.02, oilP.z) });
-    kit.deco.add("stone", stone, sx, sz); kit.deco.add("brass", brass, sx, sz); kit.deco.add("wood", wood, sx, sz); kit.deco.add("paint", paint, sx, sz);
-    // glowing leaves: own material per zone so every station can dim on its own
-    const leafGeo = kit.merged(leafParts);
-    Z.msMat = kit.own(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: 0xffc060, emissiveIntensity: 1.0 }));
-    const leaves = new THREE.Mesh(leafGeo, Z.msMat); leaves.name = "manuscript"; leaves.castShadow = false; kit.group.add(leaves);
-    // colliders (static): platform, ramp on the approach side (the car can drive up), lectern, standing lamps. Pandit = sensor (no collider).
-    const q = yawQ(th), o0 = WP(0, 0, 0), plc = WP(0, (PH - below) / 2, 0), lec = WP(0, PH + 0.55 * LS, LZ);
-    kit.addStatic(CD.cuboid(PW / 2, (PH + below) / 2, PD / 2).setTranslation(plc.x, plc.y, plc.z).setRotation(q).setFriction(0.9), "stone");
-    const hull = CD.convexHull(new Float32Array([-1.55, PH, PD / 2, 1.55, PH, PD / 2, -1.55, 0, PD / 2 + RL, 1.55, 0, PD / 2 + RL, -1.55, -0.45, PD / 2, 1.55, -0.45, PD / 2, -1.55, -0.45, PD / 2 + RL, 1.55, -0.45, PD / 2 + RL]));
-    if (hull) kit.addStatic(hull.setTranslation(o0.x, o0.y, o0.z).setRotation(q).setFriction(0.9), "stone");
-    kit.addStatic(CD.cuboid(0.78 * LS, 0.55 * LS, 0.68 * LS).setTranslation(lec.x, lec.y, lec.z).setRotation(q), "stone");
-    for (const p of lampPos) kit.addStatic(CD.cylinder(0.65, 0.3).setTranslation(p.x, p.y - 0.65, p.z), "lantern");
-    kit.claim(sx, sz, 3.4);
-    // lamps and flames
-    const deskTop = WP(0, PH + 1.22 * LS, LZ), pandit = WP(0, PH, PZ);
+    // frame at the pandit's feet: +Z = towards the approach (away from the landmark), +X to the side
+    const px = site.x + fwx * PZ, pz = site.z + fwz * PZ, py = H(px, pz);
+    const WP = (lx, ly, lz) => new THREE.Vector3(px + lx * Math.cos(th) + lz * Math.sin(th), py + ly, pz - lx * Math.sin(th) + lz * Math.cos(th));
     const add = (o, flick = 0.3, main = false, ms = false) => { const lp = kit.lamp(Object.assign({ color: 0xffb347, flicker: flick }, o)); if (lp) Z.lamps.push({ h: lp, base: o.intensity, cur: o.intensity, main, ms }); return lp; };
-    add({ position: WP(0, PH + 2.3, LZ + 0.3), color: 0xffc15a, intensity: 1.0, distance: R * 1.5, glow: 0.9 }, 0.18, true);
-    add({ position: deskTop.clone().add(new THREE.Vector3(0, 0.3, 0)), color: 0xffd27a, intensity: 0.4, distance: 4.0, glow: 0.45 }, 0.1, false, true);
-    for (const p of lampPos) { add({ position: p.clone().add(new THREE.Vector3(0, 0.12, 0)), intensity: 0.5, distance: 6, glow: 0.8 }, 0.5); const f = fx().flames.add(p.x, p.y + 0.07, p.z, 1.45); if (f) Z.boost.push({ f, s: 1.45 }); }
-    { const f = fx().flames.add(oilP.x, oilP.y + 0.07, oilP.z, 1.15); if (f) Z.boost.push({ f, s: 1.15 }); }
-    Z.station = { x: sx, y: y0, z: sz, th, top, lec: deskTop };
-    kit.zoneAnchors[i] = { pandit: { x: pandit.x, y: top, z: pandit.z, yaw: th + Math.PI }, lectern: { x: sx + (lec.x - sx), y: top, z: lec.z, top: deskTop.y, yaw: th + Math.PI }, platform: { x: sx, y: top, z: sz, w: PW, d: PD, yaw: th, ramp: RL } };
 
-    // ================= the beacon: a slim warm column over the lectern =================
+    // ================= the floating manuscript (no collider) =================
     {
-      const bp = WP(0, PH + 1.5 * LS, LZ);
+      const mp = WP(0.95, 0.85, 0.55);
+      Z.msMat = kit.own(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: 0xffc060, emissiveIntensity: 1.0 }));
+      const ms = new THREE.Group(); ms.position.copy(mp); ms.rotation.x = -0.28;
+      const leaves = new THREE.Mesh(leafGeo, Z.msMat); leaves.name = "manuscript"; ms.add(leaves, new THREE.Mesh(frameGeo, frameMat)); kit.group.add(ms);
+      Z.ms = ms; Z.msBase = mp.clone(); Z.glowPos = mp.clone();
+      add({ position: mp.clone().add(new THREE.Vector3(0, 0.25, 0)), color: 0xffd27a, intensity: 0.45, distance: 4.2, glow: 0.5 }, 0.1, false, true);
+    }
+    // ================= a few diyas on the ground beside him (flat clay bowls + flames, no colliders) =================
+    {
+      const parts = [];
+      for (const [lx, lz] of [[-0.95, 0.55], [-1.3, 1.05], [0.3, 1.25]]) {
+        const p = WP(lx, 0, lz), gy = H(p.x, p.z);
+        parts.push({ g: diyaBowl, c: (qx, qy) => (qy - gy > 0.1 ? 0x7a3418 : 0xb8582e), m: m4(p.x, gy + 0.02, p.z, 0, lx * 5, 0, 1.2) });
+        const f = fx().flames.add(p.x, gy + 0.16, p.z, 1.3); if (f) Z.boost.push({ f, s: 1.3 });
+        add({ position: new THREE.Vector3(p.x, gy + 0.45, p.z), color: 0xffa940, intensity: 0.35, distance: 3.6, glow: 0.6 }, 0.55);
+      }
+      kit.deco.add("clay", parts, px, pz);
+    }
+    add({ position: WP(0, 2.1, 0.5), color: 0xffc15a, intensity: 0.9, distance: R * 1.4, glow: 0.8 }, 0.18, true);   // soft light on the pandit
+
+    // ================= the slim beam (rises from the pandit, starts above head height, fades out) =================
+    {
       const mk = (core) => {
         const u = Object.assign({ uH: { value: 70 }, uVis: { value: Z.vis }, uSurge: { value: 0 }, uBright: { value: core ? 0.7 : 0.5 }, uCore: { value: core }, uDay: { value: 0 }, uLamp: { value: 1 } }, shared);
         const m = kit.own(new THREE.ShaderMaterial({ uniforms: u, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, ...BLEND_PREMUL }));
-        const mesh = new THREE.Mesh(beamGeo, m); mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.position.set(bp.x - zone.x, bp.y - zone.y, bp.z - zone.z); mesh.name = core ? "beam-core" : "beam";
+        const mesh = new THREE.Mesh(beamGeo, m); mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.position.set(px - zone.x, py - zone.y, pz - zone.z); mesh.name = core ? "beam-core" : "beam";
         if (core) mesh.scale.set(0.2, 1, 0.2); grp.add(mesh); return u;
       };
       Z.beamU = mk(0); Z.coreU = mk(1);
     }
-    // ================= embers rising from the lamps =================
+    // ================= a few embers drifting up from the manuscript =================
     {
-      const n = Math.round((lowQ ? 22 : 40) * (kit.lvl === "medium" ? 0.8 : 1)), seed = new Float32Array(n * 4);
+      const n = Math.round((lowQ ? 14 : 24) * (kit.lvl === "medium" ? 0.8 : 1)), seed = new Float32Array(n * 4);
       for (let k = 0; k < n; k++) { seed[k * 4] = kit.rng(); seed[k * 4 + 1] = Math.sqrt(kit.rng()); seed[k * 4 + 2] = kit.rng(); seed[k * 4 + 3] = kit.rng(); }
       const g = kit.own(new THREE.BufferGeometry()); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute("aSeed", new THREE.BufferAttribute(seed, 4)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-      const cpos = WP(0, PH + 1.5 * LS, LZ);
-      Z.emberU = Object.assign({ uR: { value: 1.9 }, uH: { value: 15 }, uVis: { value: Z.vis }, uSurge: { value: 0 }, uScale: { value: 800 }, uLamp: { value: 1 }, uCenter: { value: cpos } }, shared);
+      Z.emberU = Object.assign({ uR: { value: 1.3 }, uH: { value: 9 }, uVis: { value: Z.vis }, uSurge: { value: 0 }, uScale: { value: 800 }, uLamp: { value: 1 }, uCenter: { value: Z.msBase.clone() } }, shared);
       const m = kit.own(new THREE.ShaderMaterial({ uniforms: Z.emberU, vertexShader: EMBER_VERT, fragmentShader: EMBER_FRAG, transparent: true, depthWrite: false, fog: false, ...BLEND_ADD }));
       const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 8; pts.name = "embers";
       pts.onBeforeRender = (renderer, scene, camera) => { const rt = renderer.getRenderTarget(), h = rt ? rt.height : renderer.getDrawingBufferSize(new THREE.Vector2()).y; m.uniforms.uScale.value = h / (2 * Math.tan((camera.fov || 60) * Math.PI / 360)); m.uniformsNeedUpdate = true; };
       grp.add(pts);
     }
-    // ================= diya ring around the rim (skips the platform) =================
+    // ================= the title bubble: a billboard sprite above his head (no collider) =================
     {
-      const nD = Math.max(8, Math.round(R * 1.3)), parts = [], rD = R * 0.98;
-      for (let k = 0; k < nD; k++) {
-        const a = (k / nD) * TAU + 0.2, x = zone.x + Math.cos(a) * rD, z = zone.z + Math.sin(a) * rD, y = H(x, z), [lx, lz] = loc(x, z);
-        if (Math.abs(lx) < PW / 2 + 0.9 && lz > -PD / 2 - 0.9 && lz < PD / 2 + RL + 0.9) continue;
-        parts.push({ g: diyaBowl, c: (px, py) => (py - y > 0.1 ? 0x7a3418 : 0xb8582e), m: m4(x, y + 0.02, z, 0, a * 3, 0, 1.0) });
-        const f = fx().flames.add(x, y + 0.13, z, 1.1); if (f) Z.flames.push(f);
-        const lp = kit.lamp({ position: new THREE.Vector3(x, y + 0.5, z), color: 0xffa940, intensity: 0.55, distance: 6, flicker: 0.55, glow: 0.8 }); if (lp) Z.lamps.push({ h: lp, base: 0.55, cur: 0.55 });
-      }
-      kit.deco.add("clay", parts, zone.x, zone.z);
+      const tex = kit.canvasTex(BUB_W, BUB_H, (g) => drawBubble(g, zone, Z.vis > 0.5, total), { aniso: 4 });
+      const mat = kit.own(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, color: new THREE.Color(1.2, 1.2, 1.2) }));
+      const sp = new THREE.Sprite(mat); sp.center.set(0.5, 0); sp.position.set(px, py + BUBBLE_UP, pz); sp.scale.set(BUBBLE_W, BUBBLE_W * BUB_H / BUB_W, 1); sp.renderOrder = 12; sp.name = "zone-title";
+      kit.group.add(sp); Z.bubble = { tex, mat, sp, drawn: Z.vis > 0.5 };
     }
-
-    // ================= the title stele (flanks the arrival side) =================
-    {
-      const tx = spot.x, tz = spot.z, tfp = kit.footprint(tx, tz, 2.4), ty0 = tfp.max + 0.03;
-      const ex = zone.x + spot.bx * R * 2.2, ez = zone.z + spot.bz * R * 2.2, tth = Math.atan2(ex - tx, ez - tz);
-      const scL2 = kit.stoneCol(i * 13.7), sc2 = (x, y, z) => scL2(x - tx, y - ty0, z - tz);
-      const parts = [];
-      const box2 = (w, h, d, x, y, z, c) => parts.push({ g: new RoundedBoxGeometry(w, h, d, 2, 0.07), c: c || sc2, m: m4(x, y + h / 2, z) });
-      box2(5.0, ty0 - tfp.min + 0.5, 2.3, 0, tfp.min - 0.5 - ty0, 0);
-      box2(5.0, 0.26, 2.3, 0, 0, 0); box2(4.5, 0.24, 1.95, 0, 0.26, 0); box2(4.0, 0.22, 1.6, 0, 0.5, 0);
-      const shape = new THREE.Shape(), hw = 1.75, hs = 2.15, ht = 3.45;
-      shape.moveTo(-hw, 0); shape.lineTo(hw, 0); shape.lineTo(hw, hs); shape.bezierCurveTo(hw, hs + 0.55, 0.55, hs + 0.85, 0, ht); shape.bezierCurveTo(-0.55, hs + 0.85, -hw, hs + 0.55, -hw, hs); shape.lineTo(-hw, 0);
-      const slab = new THREE.ExtrudeGeometry(shape, { depth: 0.46, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.07, bevelSegments: 2, curveSegments: 12 }); slab.translate(0, 0.72, -0.23);
-      parts.push({ g: slab, c: sc2 });
-      for (const sgn of [-1, 1]) {
-        parts.push({ g: new THREE.CylinderGeometry(0.2, 0.25, 2.3, 12), c: sc2, m: m4(sgn * 2.02, 0.72 + 1.15, 0.0) });
-        parts.push({ g: new THREE.CylinderGeometry(0.34, 0.22, 0.22, 12), c: sc2, m: m4(sgn * 2.02, 0.72 + 2.41, 0) });
-        parts.push({ g: new THREE.CylinderGeometry(0.28, 0.28, 0.08, 12), c: sc2, m: m4(sgn * 2.02, 0.72 + 2.56, 0) });
-      }
-      parts.push({ g: kit.lathe([[0, 0], [0.16, 0.02], [0.3, 0.22], [0.26, 0.42], [0.12, 0.52], [0.16, 0.6], [0.0, 0.62]], 14), c: (x, y) => (y - ty0 > 4.8 ? 0xd9a441 : 0xb98a30), m: m4(0, 4.17, 0) });
-      parts.push({ g: new THREE.ConeGeometry(0.2, 0.5, 10), c: 0xff8a1f, m: m4(0, 4.17 + 0.88, 0) });
-      const Mt = new THREE.Matrix4().makeTranslation(tx, ty0, tz).multiply(new THREE.Matrix4().makeRotationY(tth));
-      kit.deco.add("stone", parts.map((p) => ({ g: p.g, c: p.c, m: Mt.clone().multiply(p.m || new THREE.Matrix4()) })), tx, tz);
-      const tq = yawQ(tth), botY = tfp.min - 0.5;
-      kit.addStatic(CD.cuboid(2.5, (ty0 + 0.26 - botY) / 2, 1.15).setTranslation(tx, (ty0 + 0.26 + botY) / 2, tz).setRotation(tq), "stone");
-      kit.addStatic(CD.cuboid(2.0, 0.23, 0.8).setTranslation(tx, ty0 + 0.26 + 0.23, tz).setRotation(tq), "stone");
-      kit.addStatic(CD.cuboid(1.8, 1.2, 0.3).setTranslation(tx, ty0 + 0.72 + 1.2, tz).setRotation(tq), "stone");
-      for (const sgn of [-1, 1]) { const [px, pz] = toW(sgn * 2.02, 0, tth, tx, tz); kit.addStatic(CD.cylinder(1.15, 0.24).setTranslation(px, ty0 + 0.72 + 1.15, pz), "stone"); }
-      const PWd = 1024, PHt = 640;
-      const tex = kit.canvasTex(PWd, PHt, (g) => drawPlate(g, PWd, PHt, zone, Z.vis > 0.5, total), { aniso: 8 });
-      const pg = [new THREE.PlaneGeometry(2.9, 1.8), new THREE.PlaneGeometry(2.9, 1.8)]; pg[0].translate(0, 1.82, 0.335); pg[1].rotateY(Math.PI); pg[1].translate(0, 1.82, -0.335);
-      const plateGeo = kit.own(mergeGeometries(pg)); pg.forEach((x) => x.dispose());
-      const plateMat = kit.own(new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 1.25, roughness: 0.42, metalness: 0.2 }));
-      const plate = new THREE.Mesh(plateGeo, plateMat); plate.position.set(tx, ty0, tz); plate.rotation.y = tth; plate.receiveShadow = true; plate.name = "plate"; kit.group.add(plate);
-      const MW = 256, mtex = kit.canvasTex(MW, MW, (g) => drawMedal(g, MW, Z.vis > 0.5));
-      const mg = [new THREE.CircleGeometry(0.42, 32), new THREE.CircleGeometry(0.42, 32)]; mg[0].translate(0, 3.28, 0.34); mg[1].rotateY(Math.PI); mg[1].translate(0, 3.28, -0.34);
-      const medalGeo = kit.own(mergeGeometries(mg)); mg.forEach((x) => x.dispose());
-      const medalMat = kit.own(new THREE.MeshBasicMaterial({ map: mtex, transparent: true, color: new THREE.Color(1.5, 1.5, 1.5) }));
-      const medal = new THREE.Mesh(medalGeo, medalMat); medal.position.set(tx, ty0, tz); medal.rotation.y = tth; kit.group.add(medal);
-      Z.plate = { tex, mtex, mat: plateMat, medalMat, PW: PWd, PH: PHt, MW, drawn: Z.vis > 0.5 };
-      for (const sgn of [-1, 1]) { const [px, pz] = toW(sgn * 2.02, 0, tth, tx, tz); Z.flames.push(fx().flames.add(px, ty0 + 0.72 + 2.6 + 0.12, pz, 1.9)); }
-      for (const sgn of [-1, 1]) {
-        const [lx, lz] = toW(0, sgn * 1.7, tth, tx, tz);
-        const lp = kit.lamp({ position: new THREE.Vector3(lx, ty0 + 3.0, lz), color: 0xffb347, intensity: 0.9, distance: 9, flicker: 0.3, glow: 0.8 }); if (lp) Z.lamps.push({ h: lp, base: 0.9, cur: 0.9 });
-      }
-      Z.stele = { x: tx, z: tz, y: ty0, th: tth }; kit.steles[i] = Z.stele;
-    }
+    // anchors for the life agent: the pandit stands exactly here. `lectern` and `platform` stay (pointing at him) so nothing that reads them breaks.
+    const yaw = th + Math.PI;
+    kit.zoneAnchors[i] = { pandit: { x: px, y: py, z: pz, yaw }, lectern: { x: px, y: py, z: pz, top: py + 1.0, yaw }, platform: { x: px, y: py, z: pz, w: 0, d: 0, yaw: th, ramp: 0 } };
+    kit.steles[i] = { x: px, z: pz, y: py, th };   // (kept for the collectible "hidden spots": they sit a few metres behind the pandit)
+    Z.pos = { x: px, y: py, z: pz };
     return Z;
   }
 
   for (let i = 0; i < zones.length; i++) {
-    try { Zs.push(build(zones[i], stations[i], spots[i])); }
+    try { Zs.push(build(zones[i], sites[i])); }
     catch (e) {
-      console.error("[zones] station " + i + " failed", e); Zs.push(null);
-      const z = zones[i]; if (!kit.zoneAnchors[i]) kit.zoneAnchors[i] = { pandit: { x: z.x, y: z.y, z: z.z, yaw: z.yaw + Math.PI }, lectern: { x: z.x, y: z.y, z: z.z, top: z.y + 1, yaw: z.yaw + Math.PI } };
+      console.error("[zones] marker " + i + " failed", e); Zs.push(null);
+      const z = zones[i]; if (!kit.zoneAnchors[i]) { const a = { x: z.x, y: z.y, z: z.z }; kit.zoneAnchors[i] = { pandit: { ...a, yaw: z.yaw + Math.PI }, lectern: { ...a, top: z.y + 1, yaw: z.yaw + Math.PI }, platform: { ...a, w: 0, d: 0, yaw: z.yaw, ramp: 0 } }; }
     }
   }
 
-  // ---- reactions: a warm lamp flare and sparks (no flowers)
+  // ---- reactions: a warm lamp flare and sparks (no flowers, nothing solid)
   const flare = (Z, strong) => {
-    const f = fx(), L = Z.station.lec;
+    const f = fx(), L = Z.glowPos;
     f.sparks(L.x, L.y + 0.1, L.z, strong ? 46 : 16, { color: 0xffc23a, speed: 3.2, up: 3, life: 1.4, size: 0.22, gravity: 2 });
     f.flash(L.x, L.y + 0.2, L.z, { color: 0xffd27a, size: strong ? 3.4 : 2.2, life: 0.4, alpha: 0.7 });
     f.light(L.x, L.y + 1.2, L.z, { intensity: strong ? 4.5 : 2.6, distance: Z.zone.radius * 3, life: 2.2 });
@@ -385,24 +279,22 @@ export async function createZones(kit) {
   kit.on("progress:reset", () => { for (const Z of Zs) if (Z) Z.surge = 0.35; });
   kit.on("cleared", () => { Zs.forEach((Z, k) => { if (Z) Z.erupt = ctx.time + 0.8 + k * 0.28; }); });
 
-  const redrawPlates = (Z) => {
-    const P = Z.plate; if (!P) return; const vis = Z.vis > 0.5; if (P.drawn === vis) return; P.drawn = vis;
-    drawPlate(P.tex.userData.canvas.getContext("2d"), P.PW, P.PH, Z.zone, vis, total); P.tex.needsUpdate = true;
-    drawMedal(P.mtex.userData.canvas.getContext("2d"), P.MW, vis); P.mtex.needsUpdate = true;
+  const redrawBubble = (Z) => {
+    const B = Z.bubble; if (!B) return; const vis = Z.vis > 0.5; if (B.drawn === vis) return; B.drawn = vis;
+    drawBubble(B.tex.userData.canvas.getContext("2d"), Z.zone, vis, total); B.tex.needsUpdate = true;
   };
 
   let frame = 0;
   return {
-    stele: (i) => (Zs[i] ? Zs[i].stele : null),
     update(dt, t) {
       frame++;
-      const calm = ctx.calm, L = lampLvl(), D = dayLvl();
+      const calm = ctx.calm, L = lampLvl(), D = dayLvl(), cam = ctx.camera.position;
       for (let i = 0; i < Zs.length; i++) {
         const Z = Zs[i]; if (!Z) continue; const zone = Z.zone;
         const target = ctx.progress.has(zone.index) ? 1 : 0;
         Z.vis += (target - Z.vis) * Math.min(1, dt * 1.7); if (Math.abs(Z.vis - target) < 0.004) Z.vis = target;
-        if (Z.erupt >= 0 && ctx.time >= Z.erupt) {   // `cleared`: every station flares up, staggered along the tour
-          Z.erupt = -1; Z.surge = 1.5; const f = fx(), p = Z.station.lec;
+        if (Z.erupt >= 0 && ctx.time >= Z.erupt) {   // `cleared`: every pandit's spot flares up, staggered along the tour
+          Z.erupt = -1; Z.surge = 1.5; const f = fx(), p = Z.glowPos;
           f.sparks(p.x, p.y + 0.4, p.z, 80, { color: 0xffd060, speed: 6, up: 9, life: 2.4, size: 0.3, gravity: 3 }); f.flash(p.x, p.y + 0.4, p.z, { color: 0xffd27a, size: 4.2, life: 0.6, alpha: 0.7 });
           f.light(p.x, p.y + 1.5, p.z, { intensity: 6, distance: zone.radius * 4, life: 3.2 });
         }
@@ -410,20 +302,25 @@ export async function createZones(kit) {
         const pulse = 1 + (calm ? 0.04 : 0.1) * Math.sin(t * 2.0 + i);
         for (const u of [Z.beamU, Z.coreU]) { u.uVis.value = Z.vis; u.uSurge.value = Z.surge; u.uDay.value = D; u.uLamp.value = 0.25 + 0.75 * L; u.uBright.value = (u.uCore.value ? 0.7 : 0.5) * (1 + 0.8 * D) * pulse; }
         Z.emberU.uVis.value = Z.vis; Z.emberU.uSurge.value = Z.surge; Z.emberU.uLamp.value = L;
-        // the manuscript glows warmly until it has been read, then settles; it follows the lamp level so it never looks lit-from-inside by day
+        // the manuscript hovers and turns slowly; it glows warmly until it has been read, then settles; it follows the lamp level so it is not lit-from-inside by day
+        Z.ms.position.y = Z.msBase.y + 0.07 * Math.sin(t * 1.7 + i * 1.3); Z.ms.rotation.y = t * 0.45 + i; Z.glowPos.y = Z.ms.position.y;
         Z.msMat.emissiveIntensity = (1.15 - 0.85 * Z.vis) * (0.3 + 0.7 * L) * (1 + 0.9 * Z.surge) * (1 + (calm ? 0.03 : 0.08) * Math.sin(t * 3.1 + i));
         for (const b of Z.boost) b.f.s = b.s * (1 + 0.8 * Z.surge);
         if (((frame + i) & 3) === 0) for (const l of Z.lamps) {
           const want = l.base * (l.ms ? 1 - 0.75 * Z.vis : 1 - 0.28 * Z.vis) * (1 + Z.surge * (l.main ? 0.8 : 0.5)); if (Math.abs(want - l.cur) > 0.02) { l.cur = want; try { l.h.setIntensity(want); } catch (e) { /* lamp gone */ } }
         }
-        if (Z.plate) {
-          if (((frame + i) & 7) === 0) redrawPlates(Z);
-          Z.plate.mat.emissiveIntensity = (Z.vis > 0.5 ? 0.95 : 1.25) * (0.42 + 0.58 * L); Z.plate.medalMat.color.setScalar(0.9 + 0.6 * L);
+        // the title bubble: redrawn when the zone becomes visited, grows with distance so it can be read from afar, fades out when you are right under it
+        const B = Z.bubble; if (B) {
+          if (((frame + i) & 7) === 0) redrawBubble(Z);
+          const dx = B.sp.position.x - cam.x, dy = B.sp.position.y - cam.y, dz = B.sp.position.z - cam.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          const k = Math.min(2.3, Math.max(0.8, 0.7 + dist * 0.03));
+          B.sp.scale.set(BUBBLE_W * k, BUBBLE_W * BUB_H / BUB_W * k, 1);
+          B.mat.opacity = (Z.vis > 0.5 ? 0.8 : 1) * (0.1 + 0.9 * smooth(3.5, 10, dist));
         }
-        // a few embers drifting off the manuscript while someone stands in the station
-        if (zone.inside && frame % 6 === 0 && !calm) { const p = Z.station.lec; fx().sparks(p.x + (Math.random() - 0.5) * 0.5, p.y + 0.15, p.z + (Math.random() - 0.5) * 0.5, 1, { color: 0xffc060, speed: 0.3, up: 1.2, size: 0.12, life: 1.6, gravity: -0.4 }); }
+        // a few embers drifting off the manuscript while someone stands in the zone
+        if (zone.inside && frame % 6 === 0 && !calm) { const p = Z.glowPos; fx().sparks(p.x + (Math.random() - 0.5) * 0.5, p.y + 0.15, p.z + (Math.random() - 0.5) * 0.5, 1, { color: 0xffc060, speed: 0.3, up: 1.2, size: 0.12, life: 1.6, gravity: -0.4 }); }
       }
     },
-    dispose() { for (const Z of Zs) if (Z && Z.plate) { Z.plate.tex.dispose(); Z.plate.mtex.dispose(); } },
+    dispose() { for (const Z of Zs) if (Z && Z.bubble) Z.bubble.tex.dispose(); },
   };
 }

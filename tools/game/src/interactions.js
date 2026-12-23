@@ -25,7 +25,10 @@ export async function createInteractions(ctx) {
     catch (e) { console.error("[interactions] " + name + " failed to build", e); }
   };
 
+  const st0 = kit.statics.length;
   await add("zones", () => createZones(kit, stats));
+  kit.zoneStaticCount = kit.statics.length - st0;   // must stay 0: a writeup zone is a pandit, never an obstacle
+  if (kit.zoneStaticCount) console.warn("[interactions] zones added " + kit.zoneStaticCount + " static colliders");
   let collect = null;
   await add("collect", () => (collect = createCollect(kit, stats)));
   kit.collect = collect;

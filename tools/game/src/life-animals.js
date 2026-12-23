@@ -409,6 +409,7 @@ function thinkMonkey(a, env, dt) {
 }
 // The two fight stages and the two colossus plinths of the Ramlila maidan belong to the show: no monkey perches on them (or on their stairs).
 function onStage(env, x, z) {
+  if (env.nav.offLimits(x, z, 0.5)) return true;                          // the nav's forbidden rectangles (stages + apron + colossus plinths, life-nogo.js)
   const A = env.arena; if (!A) return false;
   let list = env.offLimits; if (!list) {
     list = env.offLimits = [];
