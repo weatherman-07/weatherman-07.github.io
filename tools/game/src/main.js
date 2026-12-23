@@ -4,6 +4,7 @@ import * as THREE from "three";
 import RAPIER from "@dimforge/rapier3d-compat";
 import { createEvents } from "./events.js";
 import { createProgress } from "./progress.js";
+import { createClock } from "./clock.js";
 import { createUI } from "./ui.js";
 import { createInput } from "./input.js";
 import { createPhysics } from "./physics.js";
@@ -12,6 +13,7 @@ import { createWorld } from "./world.js";
 import { createVehicle } from "./vehicle.js";
 import { createInteractions } from "./interactions.js";
 import { createLife } from "./life.js";
+import { createShow } from "./show.js";
 import { createCameraRig } from "./camera.js";
 import { createAudio } from "./audio.js";
 
@@ -26,6 +28,7 @@ export async function startGame({ posts = [], onClose = () => {} } = {}) {
   const modules = [];                                   // disposed in reverse order
   const mount = (m) => { if (m) modules.push(m); return m; };
 
+  ctx.clock = mount(createClock(ctx));                  // time of day + weather; read by atmosphere, audio, ui, vehicle
   ctx.ui = mount(createUI(ctx));
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas: ctx.ui.canvas, antialias: false, powerPreference: "high-performance", stencil: false }); }
@@ -67,6 +70,7 @@ export async function startGame({ posts = [], onClose = () => {} } = {}) {
     ctx.ui.setLoading(0.75, "lighting the lamps");
     ctx.interactions = mount(await createInteractions(ctx));
     ctx.life = mount(await createLife(ctx));
+    ctx.show = mount(await createShow(ctx));
     ctx.input = mount(createInput(ctx));
     ctx.cam = mount(createCameraRig(ctx));
     ctx.audio = mount(createAudio(ctx));
@@ -76,7 +80,6 @@ export async function startGame({ posts = [], onClose = () => {} } = {}) {
   } catch (e) { console.error(e); close(); return null; }
 
   let clearing = 0, last = performance.now(), cleared = ctx.progress.done;
-  if (cleared) clearing = 1;
   ctx.events.on("progress:reset", () => { cleared = false; clearing = 0; });
   const checkZones = () => {
     const p = ctx.vehicle.state.position;
@@ -85,7 +88,7 @@ export async function startGame({ posts = [], onClose = () => {} } = {}) {
       if (inside && !z.inside) {
         const first = ctx.progress.mark(z.index);
         ctx.events.emit("zone:enter", { zone: z, first });
-        if (first && ctx.progress.done && !cleared) { cleared = true; ctx.events.emit("cleared", {}); }
+        if (first && ctx.progress.done && !cleared) { cleared = true; ctx.clock.celebrate(); ctx.events.emit("cleared", {}); }
       } else if (!inside && z.inside) ctx.events.emit("zone:exit", { zone: z });
       z.inside = inside;
     }
@@ -103,9 +106,10 @@ export async function startGame({ posts = [], onClose = () => {} } = {}) {
       ctx.world.update(dt, ctx.time);
       ctx.interactions.update(dt, ctx.time);
       ctx.life.update(dt, ctx.time);
+      ctx.show.update(dt, ctx.time);
       checkZones();
-      if (cleared && clearing < 1) clearing = Math.min(1, clearing + dt / 14);
-      ctx.atmosphere.setClearing(clearing);
+      ctx.clock.update(dt);
+      ctx.atmosphere.setClearing(clearing);                // legacy: stays 0, the clock owns time of day now
       ctx.atmosphere.update(dt, ctx.time);
       ctx.audio.update(dt, ctx.time);
     }

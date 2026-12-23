@@ -176,8 +176,8 @@ export function createRain(ctx, shared, maxLights) {
       T += dt;
       const camera = o.camera, k = o.intensity;
       // wind: slowly turning base + sharp gusts
-      const ang = 0.9 + 0.55 * Math.sin(T * 0.05), g = Math.max(0, Math.sin(T * 0.37) * Math.sin(T * 0.23 + 1.7));
-      const ws = (1.6 + 1.1 * Math.sin(T * 0.13 + 1.0) + g * g * 7.5) * Math.min(1, k * 1.4) * (o.windScale === undefined ? 1 : o.windScale);
+      const ang = 0.9 + 0.55 * Math.sin(T * 0.05), g = Math.max(0, Math.sin(T * 0.37) * Math.sin(T * 0.23 + 1.7)), wk = o.wind === undefined ? 0.9 : o.wind;
+      const ws = (0.5 + 2.4 * wk + 0.6 * Math.sin(T * 0.13 + 1.0) * wk + g * g * (1 + 7 * wk)) * Math.min(1, 0.25 + k * 1.2) * (o.windScale === undefined ? 1 : o.windScale);
       wind.set(Math.cos(ang) * ws, Math.sin(ang) * ws);
       // camera velocity (smoothed) makes streaks lean backwards when driving fast
       if (!started) { lastCam.copy(camera.position); started = true; }
@@ -200,6 +200,7 @@ export function createRain(ctx, shared, maxLights) {
       U.uAmb.value.copy(o.amb); U.uMoonDir.value.copy(o.moonDir); U.uMoonCol.value.copy(o.moonCol);
       streaks.visible = ripples.visible = bursts.visible = k > 0.01;
       if (k <= 0.01) return;
+      sg.instanceCount = Math.max(1, Math.round(NS * density * (0.16 + 0.84 * Math.min(1, k * 1.15))));      // drizzle = fewer drops, a storm = all of them
 
       // ground ripples around the focus and the vehicle
       const f = o.focus, hAt = o.heightAt;

@@ -3,7 +3,7 @@
 // emissive hint (flower heads glow a little in lamp light). Heads are flagged by a vertex mask and tinted per instance.
 import * as THREE from "three";
 import { Mesher, finish, mulberry32, sstep, lerp, clamp, TAU } from "./world-util.js";
-import { L, ZONES, WL, ROADS } from "./world-layout.js";
+import { L, ZONES, WL, ROADS, ARENA, ARENA_AXIS, ARENA_GATES, arenaAt } from "./world-layout.js";
 import { C } from "./world-gopuram.js";
 
 const proto = (seed) => new Mesher({ ground: () => -999, seed, def: { jit: 0, aob: 0, gao: 0, dirt: 0, vari: 0, moss: 0, wet: 0, bev: 0 } });
@@ -12,15 +12,15 @@ const W = 0xffffff, STEM = 0x2c5a24, LEAF = 0x2a5a22, LEAF2 = 0x336a2a;
 function flowerMaterial(sh, amp = "0.12") {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.8 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.uTime = sh.U.uTime;
+    s.uniforms.uTime = sh.U.uTime; s.uniforms.uDay = sh.U.uDay;
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aMask; attribute vec3 aTint; varying float vMask; varying vec3 vTint; uniform float uTime;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
       vMask = aMask; vTint = aTint; vec3 ip_ = vec3(instanceMatrix[3]); float ph_ = ip_.x * 0.21 + ip_.z * 0.17;
       float hh_ = max(position.y, 0.0), amp_ = hh_ * ${amp};
       transformed.x += sin(uTime * 1.7 + ph_ + position.y * 2.0) * amp_ + sin(uTime * 3.3 + ph_ * 2.0) * amp_ * 0.3; transformed.z += cos(uTime * 1.4 + ph_ * 1.3) * amp_ * 0.8;`);
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vMask; varying vec3 vTint;")
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vMask; varying vec3 vTint; uniform float uDay;")
       .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vTint, vMask);")
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vTint * vMask * 0.45;");
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vTint * vMask * 0.45 * (1.0 - 0.85 * uDay);");
   };
   m.customProgramCacheKey = () => "wflower" + amp;
   return m;
@@ -83,7 +83,7 @@ export function buildFlowers(env, fol) {
       _e.set(rx, ry, rz, "YXZ"); _q.setFromEuler(_e); _m4.compose(_p.set(x, y, z), _q, _s.set(s, sy, s)); mesh.setMatrixAt(mesh.count, _m4); cell.tint[mesh.count * 3] = c.r; cell.tint[mesh.count * 3 + 1] = c.g; cell.tint[mesh.count * 3 + 2] = c.b; mesh.count++; return true; } };
     geo.dispose(); sets.push(set); return set;
   };
-  const marigold = mk(marigoldGeo(), mat, 260), wild = mk(wildGeo(), mat, Math.round(420 * Q) + 20), bush = mk(bushGeo(), mat, 180), bougain = mk(bougainGeo(), mat, 110), frangi = mk(frangiGeo(), matTree, 40, true), leaf = mk(lotusLeafGeo(), matLotus, 220), lotus = mk(lotusFlowerGeo(), matLotus, 90), bead = mk(beadGeo(), mat, 900);
+  const marigold = mk(marigoldGeo(), mat, 260), wild = mk(wildGeo(), mat, Math.round(420 * Q) + 20), bush = mk(bushGeo(), mat, 180), bougain = mk(bougainGeo(), mat, 110), frangi = mk(frangiGeo(), matTree, 40, true), leaf = mk(lotusLeafGeo(), matLotus, 220), lotus = mk(lotusFlowerGeo(), matLotus, 90), bead = mk(beadGeo(), mat, 2600);
   const MARI = ["ffb000", "ff8a00", "ffd23a", "ff9a10", "ffc21a"].map((h) => col(parseInt(h, 16))), WILD = [0xffffff, 0xffe23a, 0xb06aff, 0xff7ab8, 0x6aa8ff, 0xffa83a].map(col), HIB = [0xff1f3a, 0xff3a5a, 0xff6a2a, 0xff3a8a].map(col), JAS = [0xffffff, 0xfff4d8].map(col), OLE = [0xff5a9a, 0xff7ab0, 0xffa0c8].map(col), BOU = [0xff1a8a, 0xff3aa8, 0xd81a7a, 0xff5ab4].map(col), FR = [0xffffff, 0xfff0a0, 0xffd0e0, 0xffe880].map(col), LOT = [0xff8ab4, 0xffffff, 0xffb0cc, 0xff6a9a].map(col);
   const pick = (a) => a[(rnd() * a.length) | 0];
   const planters = new Mesher({ ground: H, noise, seed: 1601, def: { moss: 0.3, bev: 0.05 } }); planters.place(0, 0, 0, 0);
@@ -96,12 +96,17 @@ export function buildFlowers(env, fol) {
     for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, x = lerp(x0, x1, t) + (rnd() - 0.5) * 0.25, z = lerp(z0, z1, t) + (rnd() - 0.5) * 0.25, rowOff = (k % 2 ? 1 : -1) * w * 0.18; marigold.add(x - Math.sin(ang) * rowOff, y + 0.38, z - Math.cos(ang) * rowOff, R(0.95, 1.4), rnd() * TAU, pick(MARI)); }
   };
   const g0 = L.gopuram;
-  for (const sd of [-1, 1]) { bed(sd * 6.2, -33.2, sd * 17.2, -33.2); bed(sd * 5.4, -74.7, sd * 12.4, -74.7); bed(sd * 6.8, -116.9, sd * 14.4, -116.9, { w: 1.1 }); }
+  for (const sd of [-1, 1]) { bed(sd * 6.2, -31.2, sd * 10.2, -31.2, { w: 1.1 }); bed(sd * 5.4, -74.7, sd * 12.4, -74.7); bed(sd * 6.8, -116.9, sd * 14.4, -116.9, { w: 1.1 }); }
   bed(12, 53.4, 32, 53.4); bed(10, 46, 10, 52, { w: 1.1 }); bed(34, 46, 34, 52, { w: 1.1 });
-  for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.2, x = Math.cos(a) * 12.6, z = 10 + Math.sin(a) * 12.6; if (Math.abs(x) < 6 && (z < 2 || z > 18)) continue; bed(x - Math.sin(a) * 1.6, z + Math.cos(a) * 1.6, x + Math.sin(a) * 1.6, z - Math.cos(a) * 1.6, { w: 1.0 }); }
+  for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.2, x = Math.cos(a) * 12.6, z = 10 + Math.sin(a) * 12.6; if (Math.abs(x) < 6 && (z < 2 || z > 18)) continue; if (z > 14.2 && z < 19) continue; bed(x - Math.sin(a) * 1.6, z + Math.cos(a) * 1.6, x + Math.sin(a) * 1.6, z - Math.cos(a) * 1.6, { w: 1.0 }); }
   const hy = L.hoysala; for (const sd of [-1, 1]) { const lx = sd * 5.2, lz = 14.5, x = hy.x + Math.cos(hy.yaw) * lx + Math.sin(hy.yaw) * lz, z = hy.z - Math.sin(hy.yaw) * lx + Math.cos(hy.yaw) * lz; bed(x - Math.sin(hy.yaw) * 1.2, z - Math.cos(hy.yaw) * 1.2, x + Math.sin(hy.yaw) * 1.2, z + Math.cos(hy.yaw) * 1.2, { w: 1.2 }); }
   { const b = L.banyan; for (let k = 0; k < 22; k++) { const a = k / 22 * TAU, r = 6.9; marigold.add(b.x + Math.cos(a) * r, H(b.x, b.z) + 0.55, b.z + Math.sin(a) * r, R(1.0, 1.4), rnd() * TAU, pick(MARI)); } }
   for (const [x, z] of [[-5.4, 54], [5.4, 54], [-4.8, 90], [4.8, 90], [66, 66], [70, 74], [84, 66]]) for (let k = 0; k < 5; k++) { const cx = x + R(-1.6, 1.6), cz = z + R(-1.6, 1.6); marigold.add(cx, H(cx, cz), cz, R(1, 1.5), rnd() * TAU, pick(MARI)); }
+  // Ramlila plinths: marigold beds flanking the steps (the garlands are strung further down)
+  for (const sg of [-1, 1]) {
+    const c = arenaAt(sg * ARENA.plinthOff, 0), fx = -sg * ARENA_AXIS.ax, fz = -sg * ARENA_AXIS.az, sx = ARENA_AXIS.px, sz = ARENA_AXIS.pz, P = (lx, lz) => [c.x + sx * lx + fx * lz, c.z + sz * lx + fz * lz];
+    for (const s of [-1, 1]) { const a = P(s * 7.6, ARENA.plinthD / 2 + 0.8), b = P(s * 7.6, ARENA.plinthD / 2 + 5.4); bed(a[0], a[1], b[0], b[1], { w: 1.3 }); const a2 = P(s * 9.3, ARENA.plinthD / 2 + 0.8), b2 = P(s * 9.3, ARENA.plinthD / 2 + 3.4); bed(a2[0], a2[1], b2[0], b2[1], { w: 1.1 }); }
+  }
   finish(env, planters, env.mats.struct, { name: "planters", cast: false });
 
   // ---------- wildflower meadows ----------
@@ -142,6 +147,18 @@ export function buildFlowers(env, fol) {
   { const my = H(0, -84) + 5.0; for (const [a, b] of [[-10.6, -7.4], [-7.4, -4.2], [4.2, 7.4], [7.4, 10.6]]) swag([a, my, -78.4], [b, my, -78.4], 0.7); }
   const rs = L.roadShrine; { const y = H(rs.x, rs.z) + 3.1; for (const sd of [-1, 1]) swag([rs.x + Math.cos(rs.yaw) * 2.1 * sd + Math.sin(rs.yaw) * 1.9, y, rs.z - Math.sin(rs.yaw) * 2.1 * sd + Math.cos(rs.yaw) * 1.9], [rs.x + Math.sin(rs.yaw) * 1.9, y - 0.2, rs.z + Math.cos(rs.yaw) * 1.9], 0.5); }
   const hh = L.hoysala; { const y = H(hh.x, hh.z) + 5.8; for (const sd of [-1, 1]) { const ax = hh.x + Math.cos(hh.yaw) * 3.7 * sd + Math.sin(hh.yaw) * 7.3, az = hh.z - Math.sin(hh.yaw) * 3.7 * sd + Math.cos(hh.yaw) * 7.3, bx = hh.x + Math.cos(hh.yaw) * 3.7 * sd + Math.sin(hh.yaw) * 12.2, bz = hh.z - Math.sin(hh.yaw) * 3.7 * sd + Math.cos(hh.yaw) * 12.2; swag([ax, y, az], [bx, y, bz], 0.8); } }
+  // Ramlila garlands: deck lip and sides of both plinths, the step cheeks, and a swag over every gate of the perimeter wall
+  { const W = ARENA.plinthW, D = ARENA.plinthD, y = ARENA.floor + ARENA.plinthH;
+    for (const sg of [-1, 1]) {
+      const c = arenaAt(sg * ARENA.plinthOff, 0), fx = -sg * ARENA_AXIS.ax, fz = -sg * ARENA_AXIS.az, sx = ARENA_AXIS.px, sz = ARENA_AXIS.pz, P = (lx, ly, lz) => [c.x + sx * lx + fx * lz, ly, c.z + sz * lx + fz * lz];
+      swag(P(-W / 2 - 0.15, y + 1.2, D / 2 + 0.15), P(W / 2 + 0.15, y + 1.2, D / 2 + 0.15), 1.3); swag(P(-W / 2 - 0.15, y + 0.55, D / 2 + 0.55), P(W / 2 + 0.15, y + 0.55, D / 2 + 0.55), 1.0);
+      for (const s of [-1, 1]) { swag(P(s * (W / 2 + 0.15), y + 1.2, -D / 2 - 0.15), P(s * (W / 2 + 0.15), y + 1.2, D / 2 + 0.15), 1.0); swag(P(s * 5.2, y - 0.6, D / 2 + 0.7), P(s * 5.2, ARENA.floor + 0.9, D / 2 + 4.0), 0.4, 0.2); }
+    }
+    for (const g of ARENA_GATES) {
+      const side = Math.abs(g.v) > ARENA.halfW - 1, a = side ? arenaAt(g.u - g.w - 0.6, g.v) : arenaAt(g.u, g.v - g.w - 0.6), b = side ? arenaAt(g.u + g.w + 0.6, g.v) : arenaAt(g.u, g.v + g.w + 0.6), gy = H((a.x + b.x) / 2, (a.z + b.z) / 2) + 3.5;
+      swag([a.x, gy, a.z], [b.x, gy, b.z], 1.5); swag([a.x, gy - 0.5, a.z], [b.x, gy - 0.5, b.z], 1.2);
+    }
+  }
   for (const s of sets) for (const c of s.cells) { c.mesh.instanceMatrix.needsUpdate = true; c.g.attributes.aTint.needsUpdate = true; if (c.mesh.count) c.mesh.computeBoundingSphere(); else c.mesh.visible = false; }
   env.disposers.push(() => { for (const s of sets) for (const c of s.cells) { group.remove(c.mesh); c.g.dispose(); c.mesh.dispose(); } mat.dispose(); matLotus.dispose(); matTree.dispose(); });
 }

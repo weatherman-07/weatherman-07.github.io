@@ -4,6 +4,8 @@
 //    Vector4s: their clone() returns themselves, so UniformsUtils.clone() hands the same instance to every material and no
 //    per-material bookkeeping is needed. All-zero parameters reproduce stock FogExp2, and a chunk that does not look like we
 //    expect is simply left alone.
+//  * image-based light: a shared per-channel `iblGain` (rgb, w = enabled) on the PMREM environment (diffuse + specular), so the sky's ambient can
+//    follow the time of day and lightning flashes smoothly every frame without regenerating the environment map (it defaults to 1 if a material lacks it).
 //  * shadows: PCFSoftShadowMap gets a rotated 12-tap Vogel-disc filter (smooth penumbra of `shadow.radius` texels) and a fade
 //    toward "unshadowed" at the edge of the shadow frustum, instead of the stock fixed 1.5-texel kernel.
 import * as THREE from "three";
@@ -95,6 +97,7 @@ const PCF_SOFT = /* glsl */`#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
 		`;
 
 const FOG_KEYS = ["fogH", "fogGlow", "fogAz"];
+const IBL_DECL = "uniform vec4 iblGain;\n\tvec3 iblK() { return iblGain.w > 0.5 ? iblGain.xyz : vec3( 1.0 ); }\n";
 
 // one process-wide patch state (the chunk objects are global to this bundle's three copy)
 let users = 0, saved = null, shared = null;
@@ -105,7 +108,7 @@ export function installChunks() {
   if (users++ > 0) return shared;
   const C = THREE.ShaderChunk;
   saved = { chunks: {}, uniforms: [] };
-  shared = { H: sharedVec4(0, 0, 0, 0), GLOW: sharedVec4(0, 0, 0, 0), AZ: sharedVec4(0, 1, 0, 0), fogPatched: false, shadowPatched: false };
+  shared = { H: sharedVec4(0, 0, 0, 0), GLOW: sharedVec4(0, 0, 0, 0), AZ: sharedVec4(0, 1, 0, 0), IBL: sharedVec4(1, 1, 1, 1), fogPatched: false, shadowPatched: false, iblPatched: false };
   try {
     const need = ["fog_pars_vertex", "fog_vertex", "fog_pars_fragment", "fog_fragment"];
     if (need.every((k) => typeof C[k] === "string" && C[k].includes("vFogDepth"))) {
@@ -118,6 +121,17 @@ export function installChunks() {
       shared.fogPatched = true;
     }
   } catch (e) { console.warn("atmosphere: fog chunk patch skipped", e); }
+  try {
+    const src = C.envmap_physical_pars_fragment;
+    if (typeof src === "string" && src.includes("#ifdef USE_ENVMAP") && src.split("* envMapIntensity;").length === 3) {
+      saved.chunks.envmap_physical_pars_fragment = src;
+      C.envmap_physical_pars_fragment = src.replace("#ifdef USE_ENVMAP", "#ifdef USE_ENVMAP\n\t" + IBL_DECL).split("* envMapIntensity;").join("* envMapIntensity * iblK();");
+      const extend = (u) => { if (u && u.envMapIntensity && !u.iblGain) { u.iblGain = { value: shared.IBL }; saved.uniforms.push([u, "iblGain"]); } };
+      extend(THREE.UniformsLib.envmap);
+      for (const id in THREE.ShaderLib) extend(THREE.ShaderLib[id].uniforms);
+      shared.iblPatched = true;
+    }
+  } catch (e) { console.warn("atmosphere: ibl chunk patch skipped", e); }
   try {
     const src = C.shadowmap_pars_fragment;
     const a = src.indexOf("#elif defined( SHADOWMAP_TYPE_PCF_SOFT )"), b = src.indexOf("#elif defined( SHADOWMAP_TYPE_VSM )", a);

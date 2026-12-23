@@ -95,7 +95,7 @@ export function makeNoiseTextures() {
 // ------------------------------------------------------------------------------------------------------ shared uniforms
 export function createShared() {
   const tex = makeNoiseTextures();
-  const U = { uTime: { value: 0 }, uWet: { value: 1 }, uNzA: { value: tex.A }, uNzB: { value: tex.B }, uClear: { value: 0 } };
+  const U = { uTime: { value: 0 }, uWet: { value: 1 }, uDay: { value: 0 }, uLamp: { value: 1 }, uNzA: { value: tex.A }, uNzB: { value: tex.B }, uClear: { value: 0 } };
   return { tex, U, dispose() { tex.A.dispose(); tex.B.dispose(); } };
 }
 
@@ -115,18 +115,18 @@ vec4 triS(sampler2D t, vec3 p, vec3 w, float s){ return texture2D(t, p.zy * s) *
 export function makeStructMaterial(sh, o = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, envMapIntensity: o.env == null ? 0.9 : o.env, side: o.side || THREE.FrontSide });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uNzA: sh.U.uNzA, uWet: sh.U.uWet, uTime: sh.U.uTime });
+    Object.assign(s.uniforms, { uNzA: sh.U.uNzA, uWet: sh.U.uWet, uTime: sh.U.uTime, uDay: sh.U.uDay, uLamp: sh.U.uLamp });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec4 aSurf; attribute vec2 aUV; varying vec4 vSurf; varying vec2 vUV; varying vec3 vWP; varying vec3 vWN;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurf = aSurf; vUV = aUV; vWP = (modelMatrix * vec4(position, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * normal + vec3(0.0, 1e-4, 0.0));");
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D uNzA; uniform float uWet, uTime; varying vec4 vSurf; varying vec2 vUV; varying vec3 vWP; varying vec3 vWN;\n" + GLSL_COMMON)
+      .replace("#include <common>", "#include <common>\nuniform sampler2D uNzA; uniform float uWet, uTime, uDay, uLamp; varying vec4 vSurf; varying vec2 vUV; varying vec3 vWP; varying vec3 vWN;\n" + GLSL_COMMON)
       .replace("#include <color_fragment>", /* glsl */`#include <color_fragment>
       vec3 wn_ = normalize(vWN); vec3 tw_ = pow(abs(wn_), vec3(4.0)); tw_ /= (tw_.x + tw_.y + tw_.z);
       vec4 nC_ = triS(uNzA, vWP, tw_, 0.11); vec4 nF_ = triS(uNzA, vWP, tw_, 0.83);
       float emitK_ = vSurf.w; float lit_ = 1.0 - clamp(emitK_, 0.0, 1.0);
       float blot_ = nC_.r * 0.55 + nC_.g * 0.45, grain_ = nF_.r * 0.5 + nF_.a * 0.5;
-      vec3 alb_ = diffuseColor.rgb * (0.72 + 0.56 * blot_) * (0.84 + 0.32 * grain_) * 1.22;
+      vec3 alb_ = diffuseColor.rgb * (0.72 + 0.56 * blot_) * (0.84 + 0.32 * grain_) * mix(1.22, 0.8, uDay);
       float hgt_ = grain_ * 0.35 + nF_.g * 0.2; float mortar_ = 1.0;
       if (vSurf.x > 0.5) {
         vec2 b_ = vUV; float row_ = floor(b_.y); b_.x += hash21(vec2(row_, 3.7)) * 4.0;
@@ -150,7 +150,7 @@ export function makeStructMaterial(sh, o = {}) {
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       normal = bumpN(-vViewPosition, normal, vec2(dFdx(hgt_), dFdy(hgt_)) * 2.2, faceDirection);`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vColor.rgb * emitK_;`);
+      totalEmissiveRadiance += vColor.rgb * emitK_ * (0.18 + 0.82 * uLamp);`);
   };
   m.customProgramCacheKey = () => "wstruct" + (o.side === THREE.DoubleSide ? "2" : "1");
   return m;

@@ -248,9 +248,11 @@ export function createFx(kit) {
     }
     g.setAttribute("color", new THREE.BufferAttribute(cols, 3)); return own(g);
   })();
-  const flameMesh = new THREE.InstancedMesh(flameGeo, own(new THREE.MeshBasicMaterial({ vertexColors: true })), FL_CAP); flameMesh.count = 0; flameMesh.frustumCulled = false; flameMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); flameMesh.name = "fx-flames"; group.add(flameMesh);
+  const flameMat = own(new THREE.MeshBasicMaterial({ vertexColors: true }));
+  const flameMesh = new THREE.InstancedMesh(flameGeo, flameMat, FL_CAP); flameMesh.count = 0; flameMesh.frustumCulled = false; flameMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); flameMesh.name = "fx-flames"; group.add(flameMesh);
   const flames = [];
   const flameUpdate = (dt, t) => {
+    flameMat.color.setScalar(0.3 + 0.7 * (ctx.clock ? ctx.clock.lampLevel : 1));   // a diya flame is still lit by day, just much less glaring
     const cp = ctx.vehicle && ctx.vehicle.state.position;
     for (let k = 0; k < flames.length; k++) {
       const f = flames[k];

@@ -4,7 +4,9 @@
 //   life-kit (puppet rigs on instanced shapes), life-human + life-people, life-animals, life-ambient, life-nav (world analysis),
 //   life-agent (dodge / bump / paths), life-bubbles, life-fx, life-big (elephant + bullock cart).
 // ctx.life = { update, dispose } plus, for debugging: kit, env (shared services), nav, agents, bubbles, fx.
-// Events listened to: vehicle:honk, lightning, zone:enter, cleared, bell, prop:smash, impact. Emitted: life:sound, life:bump.
+// ctx.life.pandits = [{name, zoneIndex, x, y, z}] (one pandit per writeup zone, life-pandit.js; read by the UI for the discovery card).
+// The crowd follows ctx.clock (who is out by hour, umbrellas in rain) and ctx.world.arena (spectators + the show reactions).
+// Events listened to: vehicle:honk, lightning, zone:enter, cleared, bell, prop:smash, impact, show:start / show:burst / show:end. Emitted: life:sound (incl. kind "pandit"), life:bump.
 // A part that throws while building or updating is logged and switched off, so one bug can never take the game down.
 import * as THREE from "three";
 import { createKit } from "./life-kit.js";
@@ -13,6 +15,7 @@ import { createBubbles } from "./life-bubbles.js";
 import { createNav } from "./life-nav.js";
 import { applyRoot } from "./life-agent.js";
 import { spawnPeople, GENERIC_LINES } from "./life-people.js";
+import { spawnPandits } from "./life-pandit.js";
 import { spawnAnimals, wireAnimalEvents } from "./life-animals.js";
 import { spawnBig } from "./life-big.js";
 import { spawnAmbient } from "./life-ambient.js";
@@ -20,7 +23,19 @@ import { makeRng, clamp, tick } from "./life-util.js";
 
 const FLAMES = [["flame", 0], ["flame2", 1.7], ["flame3", 3.1]];
 const NEAR = 64, FAR = 108;                  // metres: full animation / reduced rate / hidden + asleep
-const SOUNDS = new Set(["cow", "dog", "monkey", "peacock", "goat", "elephant", "bird", "frog", "yelp", "laugh", "bell"]);
+const SOUNDS = new Set(["cow", "dog", "monkey", "peacock", "goat", "elephant", "bird", "frog", "yelp", "laugh", "bell", "pandit"]);
+// how many of each group are out and about, by hour of the day (0..1); every agent has a fixed random threshold, so the crowd thins and
+// thickens gradually: few people at midnight, devotees thronging at dawn and sunset (arati), a crowd around the arena in the evening
+const ACT = {
+  people: [[0, 0.18], [4.4, 0.2], [5.6, 0.62], [8, 0.95], [12, 0.82], [16, 0.95], [18, 0.9], [20, 0.62], [22, 0.4], [24, 0.18]],
+  devotee: [[0, 0.12], [4.4, 0.4], [5.4, 1], [7.2, 0.85], [10, 0.5], [14, 0.4], [16.2, 0.7], [17.2, 1], [19.4, 0.95], [21, 0.5], [22.6, 0.3], [24, 0.12]],
+  kid: [[0, 0], [5.8, 0.02], [7, 0.55], [8.5, 0.95], [17.5, 0.9], [19.5, 0.55], [21, 0.14], [22, 0], [24, 0]],
+  vendor: [[0, 0.1], [5, 0.14], [6, 0.9], [8, 1], [21, 1], [23, 0.5], [24, 0.1]],
+  spectator: [[0, 0], [16.8, 0], [17.6, 0.3], [18.8, 0.8], [19.6, 1], [21.8, 1], [22.8, 0.35], [23.6, 0], [24, 0]],
+};
+const KIND_ACT = { devotee: "devotee", woman: "people", aunty: "people", uncle: "people", cyclist: "people", kid: "kid", chaiwala: "vendor", customer: "vendor", butterfly: "butterfly" };
+const curve = (pts, h) => { for (let i = 1; i < pts.length; i++) if (h <= pts[i][0]) { const a = pts[i - 1], b = pts[i], u = (h - a[0]) / (b[0] - a[0] || 1); return a[1] + (b[1] - a[1]) * u; } return pts[pts.length - 1][1]; };
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 export async function createLife(ctx) {
   let life = null;
@@ -42,11 +57,16 @@ async function buildLife(ctx) {
   const car = { x: 0, y: 0, z: 0, px: 0, pz: 0, vx: 0, vz: 0, sp: 0, fx: 0, fz: -1, wx: 0, wz: -1, yaw: 0, first: true, air: false, honkAge: 99 };
   const lamps = ctx.atmosphere && ctx.atmosphere.lamps;
   let frame = 0, ids = 0, disposed = false, lastSnd = {}, sndCount = 0, sndWin = 0;
+  const trng = makeRng(777);
 
   const env = {
     ctx, THREE, RAPIER: ctx.RAPIER, used: [], kit, fx, bubbles, nav, rng, car, pop, group: kit.group, agents, props, hooks, disposers, spawn: world.spawn || { x: 0, z: 0 },
     dt: 0.016, time: 0, hx: 0, hz: 0, hs: 0, clearing: 0, storm: 1, level,
-    add(a) { a.id = ids++; agents.push(a); return a; },
+    // the world clock as the crowd sees it (refreshed every frame): hour, rain, daylight, night, twilight, phase, "bright" (for the self-lit lift)
+    hour: ctx.clock ? ctx.clock.hour : 22.5, rain: ctx.clock ? ctx.clock.rain : 0.6, day: ctx.clock ? ctx.clock.daylight : 0, night: ctx.clock ? ctx.clock.night : 1, twilight: 0, phase: ctx.clock ? ctx.clock.phase : "night", bright: 0,
+    act: { people: 1, devotee: 1, kid: 1, vendor: 1, spectator: 0, butterfly: 1, bat: 0 },
+    show: { on: false, t0: 0, bursts: 0 }, arena: world.arena || null, pandits: [],
+    add(a) { a.id = ids++; if (a.actKey === undefined) a.actKey = KIND_ACT[a.kind] || null; a.thr = trng.f(); a.away = false; agents.push(a); return a; },
     emit: (n, d) => ctx.events.emit(n, d),
     addLamp(x, y, z, o) {
       if (!lamps) return null;
@@ -92,6 +112,7 @@ async function buildLife(ctx) {
   // ------------------------------------------------------------------ populate (each part is isolated)
   const parts = [];
   const add = (name, fn) => { try { const r = fn(env); if (r && r.update) parts.push({ name, p: r, errors: 0 }); } catch (e) { console.error("[life] " + name + " failed to build", e); } };
+  add("pandits", spawnPandits);
   add("people", spawnPeople);
   await tick();
   add("animals", spawnAnimals);
@@ -111,8 +132,12 @@ async function buildLife(ctx) {
   };
   offs.push(ctx.events.on("vehicle:honk", () => { car.honkAge = 0; onNear("honk"); }));
   offs.push(ctx.events.on("lightning", (d) => onNear("lightning", d)));
-  offs.push(ctx.events.on("zone:enter", (d) => { if (d && d.first) onNear("zone", d); }));
+  offs.push(ctx.events.on("zone:enter", (d) => { if (!d) return; onNear("zoneEnter", d); if (d.first) onNear("zone", d); }));
   offs.push(ctx.events.on("cleared", () => onNear("cleared")));
+  // the Ramlila show: everybody turns towards the arena and cheers at the bursts
+  offs.push(ctx.events.on("show:start", () => { env.show.on = true; env.show.t0 = ctx.time; env.show.bursts = 0; onNear("showStart"); }));
+  offs.push(ctx.events.on("show:end", () => { env.show.on = false; onNear("showEnd"); }));
+  offs.push(ctx.events.on("show:burst", (d) => { env.show.bursts++; onNear("burst", d); }));
   // a temple bell clangs: birds nearby burst into the air
   offs.push(ctx.events.on("bell", (d) => {
     if (!d || d.x === undefined) return;
@@ -137,27 +162,50 @@ async function buildLife(ctx) {
     if (car.sp > 1.2) { car.fx = car.vx / car.sp; car.fz = car.vz / car.sp; } else { car.fx = car.wx; car.fz = car.wz; }
     if (Math.hypot(car.x - car.px, car.z - car.pz) > 12) { car.px = car.x; car.pz = car.z; }      // teleport / respawn: no sweep
   };
+  const frustum = new THREE.Frustum(), pmat = new THREE.Matrix4(), sph = new THREE.Sphere(new THREE.Vector3(), 2.6); let fFrame = -1;
+  const visible = (a, d) => {                         // would the player see this agent right now? (frustum + a small safety radius)
+    if (d < 9) return true;
+    if (fFrame !== frame) { fFrame = frame; pmat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frustum.setFromProjectionMatrix(pmat); }
+    sph.center.set(a.x, a.y + 1, a.z); return frustum.intersectsSphere(sph);
+  };
   const hideAgent = (a) => { if (a.pup.hidden && !a.awake) return; if (a.onHide) a.onHide(a); a.pup.hide(); if (a.extra) for (const e of a.extra) e.hide(); a.awake = false; };
 
   const api = {
-    kit, env, nav, agents, bubbles, fx,
+    kit, env, nav, agents, bubbles, fx, pandits: env.pandits,
     update(dt, t) {
       if (disposed) return;
       env.dt = dt; env.time = t; frame++;
       updateCar(dt);
-      const at = ctx.atmosphere && ctx.atmosphere.state; env.clearing = at ? at.clearing || 0 : 0; env.storm = at ? at.storm : 1;
-      kit.setLook(env.clearing);
+      const ck = ctx.clock, at = ctx.atmosphere && ctx.atmosphere.state; env.clearing = at ? at.clearing || 0 : 0; env.storm = at ? at.storm : 1;
+      if (ck) { env.hour = ck.hour; env.rain = ck.rain; env.day = ck.daylight; env.night = ck.night; env.twilight = ck.twilight; env.phase = ck.phase; env.bright = clamp(ck.daylight * (1 - 0.45 * (ck.overcast || 0)), 0, 1); }
+      else { env.bright = env.clearing; env.day = env.clearing; env.night = 1 - env.clearing; }
+      kit.setLook(env.bright);
+      if ((frame & 15) === 1) {                       // refresh the "who is out" levels (cheap, 4 times a second)
+        const A = env.act, h = env.hour, wet = clamp(env.rain, 0, 1);
+        A.people = curve(ACT.people, h) * (1 - 0.4 * wet); A.devotee = curve(ACT.devotee, h) * (1 - 0.2 * wet); A.kid = curve(ACT.kid, h) * (1 - 0.6 * wet); A.vendor = curve(ACT.vendor, h) * (1 - 0.3 * wet); A.spectator = curve(ACT.spectator, h) * (1 - 0.3 * wet);
+        A.butterfly = clamp((env.day - 0.2) * 1.6, 0, 1) * (1 - 0.85 * wet); A.bat = 1 - sstep(0.3, 0.6, env.day);
+      }
       if ((frame & 127) === 0) kit.setShadows((ctx.quality && ctx.quality.level) !== "low");
       const cx = cam.position.x, cz = cam.position.z;
       for (let i = 0; i < agents.length; i++) {
         const a = agents[i];
         const dc = Math.hypot(a.x - car.x, a.z - car.z), dm = Math.hypot(a.x - cx, a.z - cz), d = Math.min(dc, dm);
         const lod = d < NEAR ? 0 : d < FAR ? 1 : 2; a.d = d;
+        // the crowd follows the clock: whoever is not "out" at this hour slips away, but never in front of the player's eyes
+        if (a.actKey && ((frame + a.id) & 15) === 0 && !a.bump) {
+          const want = env.act[a.actKey] > a.thr;
+          if (want === a.away && (a.d > 70 || !visible(a, d))) { a.away = !want; if (a.away) { hideAgent(a); a.lod = 2; } }
+        }
+        if (a.away) continue;
         if (lod === 2) { if (a.awake || !a.pup.hidden) hideAgent(a); a.lod = 2; continue; }
         let step = dt;
         if (lod === 1) { a.acc += dt; if ((frame + a.id) % 3 !== 0 && a.awake) continue; step = Math.min(a.acc, 0.25); a.acc = 0; } else if (a.acc > 0) { step = Math.min(dt + a.acc, 0.25); a.acc = 0; }
+        if (!a.awake && a.onEvent) {                      // waking up near the player: catch up with a show that started (or ended) while far away
+          if (env.show.on && !a.spectate) { try { a.onEvent(a, env, "showStart"); } catch (e) { /* ignore */ } }
+          else if (!env.show.on && a.spectate) { try { a.onEvent(a, env, "showEnd"); } catch (e) { /* ignore */ } }
+        }
         a.lod = lod; a.awake = true;
-        try { env.separate(a, step); a.think(a, env, step); a.render(a, env, step); }
+        try { if (!a.def.sensor) env.separate(a, step); a.think(a, env, step); a.render(a, env, step); }
         catch (e) { if ((a.errs = (a.errs || 0) + 1) <= 2) console.error("[life] agent " + a.kind, e); if (a.errs >= 3) { a.think = () => {}; a.render = () => {}; hideAgent(a); } }
       }
       for (const h of hooks) { try { h(dt); } catch (e) { /* a broken hook must not stop the show */ } }

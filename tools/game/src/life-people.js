@@ -16,6 +16,7 @@ export const GENERIC_LINES = {
   dust: ["I'm fine, I'm fine.", "Tch tch tch.", "Rickshaw license?", "Back to work!"],
   cheer: ["Yay!", "Wah wah!", "Jai ho!"],
   smash: ["My pots!", "Arrey, my matka!", "That was my chai cup!", "Careful, beta!"],
+  show: ["Jai Shri Ram!", "Wah wah!", "Ooh, fireworks!", "Look at that!", "Beautiful!", "Vijayadashami ki jai!"],
   cleared: ["The storm has passed!", "Dawn! Jai ho!", "Wah, sunrise!", "We did it!", "Namaste, sunshine!"],
   duck: ["Baap re!", "Thunder!", "Hai Ram!"],
 };
@@ -43,7 +44,7 @@ const DEFS = {
   prayF: { kind: "devotee", opts: { outfit: "sari", hold: "none", hair: "bun", garland: true, bindi: true, bangles: true, flowerHair: true }, speed: 0, lines: L.devotee, headY: 1.72, radius: 0.36 },
   womanHead: { kind: "woman", opts: { outfit: "sari", hold: "potHead", hair: "bun", bindi: true, bangles: true }, speed: 0.9, lines: L.woman, headY: 2.0, radius: 0.36, pauses: true },
   womanHip: { kind: "woman", opts: { outfit: "sari", hold: "potHip", hair: "long", bindi: true, bangles: true, flowerHair: true }, speed: 0.95, lines: L.woman, headY: 1.72, radius: 0.4, pauses: true },
-  aunty: { kind: "aunty", opts: { outfit: "sari", hold: "none", hair: "bun", bindi: true, bangles: true }, speed: 0.95, lines: L.aunty, headY: 1.72, radius: 0.38, pauses: true },
+  aunty: { kind: "aunty", opts: { outfit: "sari", hold: "umbrella", hair: "bun", bindi: true, bangles: true }, speed: 0.95, lines: L.aunty, headY: 1.72, radius: 0.38, pauses: true },
   uncle: { kind: "uncle", opts: { outfit: "lungi", hold: "umbrella", hair: "short", stache: true, belly: true }, speed: 0.95, lines: L.uncle, headY: 1.72, radius: 0.55, pauses: true, stride: 0.9 },
   elder: { kind: "uncle", opts: { outfit: "dhoti", hold: "staff", hair: "short", stache: true, beard: true, hat: "cap", longSleeves: true }, speed: 0.7, lines: L.uncle, headY: 1.72, radius: 0.38, pauses: true, stride: 0.8 },
   kid: { kind: "kid", opts: { outfit: "shorts", hold: "none", hair: "short" }, speed: 1.9, lines: L.kid, headY: 1.55, radius: 0.34, pauses: true, kid: true, stride: 1.2 },
@@ -51,6 +52,9 @@ const DEFS = {
   priest: { kind: "priest", opts: { outfit: "dhoti", hold: "bell", hair: "none", hat: "tuft", garland: true, tilak: true, beads: true, belly: true, bare: true, bangles: true }, speed: 0, lines: L.priest, headY: 1.72, radius: 0.38, work: true },
   sadhu: { kind: "sadhu", opts: { outfit: "robe", seated: true, hat: "jata", beard: true, hair: "short", beads: true, tilak: true }, speed: 0, lines: L.sadhu, headY: 1.1, radius: 0.5, seated: true, pivot: 0.45, lie: 0.2 },
   chaiwala: { kind: "chaiwala", opts: { outfit: "kurta", hold: "kettle", hair: "short", stache: true, towel: true, hat: "cap" }, speed: 0, lines: L.chai, headY: 1.72, radius: 0.4, work: true },
+  watcherM: { kind: "watcher", opts: { outfit: "kurta", hold: "none", hair: "short", stache: true }, speed: 0, lines: L.uncle, headY: 1.72, radius: 0.38 },
+  watcherF: { kind: "watcher", opts: { outfit: "sari", hold: "none", hair: "bun", bindi: true, bangles: true, flowerHair: true }, speed: 0, lines: L.aunty, headY: 1.72, radius: 0.38 },
+  watcherK: { kind: "watcher", opts: { outfit: "shorts", hold: "none", hair: "short" }, speed: 0, lines: L.kid, headY: 1.55, radius: 0.34, kid: true },
   customer: { kind: "customer", opts: { outfit: "kurta", hold: "glass", hair: "short", stache: true }, speed: 0, lines: L.uncle, headY: 1.72, radius: 0.38 },
 };
 
@@ -68,9 +72,9 @@ function makePerson(env, key, x, z, yaw, o = {}) {
   const a = makeAgent(env, def, pup, x, z, yaw, scale);
   a.hold = def.opts.hold; a.kid = !!def.kid; a.seated = !!def.opts.seated; a.bike = !!def.opts.bike; a.crouch = 0; a.work = def.work ? 1 : 0; a.waving = 0; a.wave = false; a.t0 = rng.f() * 20; a.stars = true;
   a.sm = new Float32Array(spec.restRot); a.wheel = 0; a.kickT = 0; a.react = null; a.after = "walk"; a.pourAmt = 0; a.ringT = 3 + rng.f() * 6; a.nameIdx = o.idx || 0;
-  a.stepSnd = 0; a.hx0 = x; a.hz0 = z; a.yawHome = yaw;
+  a.stepSnd = 0; a.hx0 = x; a.hz0 = z; a.yawHome = yaw; a.umbAmt = 0; a.coverAmt = 0; a.umbShown = undefined; a.spectate = false; a.lastCheer = -9;
   a.reactT = rng.chance(key.indexOf("devotee") === 0 ? 0.4 : 0.14) ? 0.22 + rng.f() * 0.25 : def.kid ? 1.2 + rng.f() * 0.5 : key === "elder" ? 0.6 + rng.f() * 0.3 : 0.7 + rng.f() * 0.9;   // some are lost in thought and notice the car late
-  a.think = def.work || def.seated || key === "customer" || key === "prayM" || key === "prayF" ? thinkStatic : thinkWalker; a.render = render; a.onEvent = onEventPerson;
+  a.think = def.work || def.seated || key === "customer" || key === "prayM" || key === "prayF" || key === "watcherM" || key === "watcherF" || key === "watcherK" ? thinkStatic : thinkWalker; a.render = render; a.onEvent = onEventPerson;
   if (o.state) a.state = o.state;
   a.spd = 0.85 + rng.f() * 0.3;
   env.add(a);
@@ -92,6 +96,7 @@ function pre(a, env, dt) {
     if (r === "startle" && a.state !== "dust") { a.state = "startle"; a.st = 0; a.hopV = 3.6; if (env.rng.chance(0.55)) env.sayKey(a, a.honked ? "honk" : "dodge", "shout"); }
     else if (r === "cheer") { a.state = "cheer"; a.st = 0; a.hopV = 3.0; a.cheerT = 2.5 + env.rng.f() * 1.5; if (env.rng.chance(a.cheerKey === "cleared" ? 0.7 : 0.5)) env.sayKey(a, a.cheerKey || "cheer", "shout"); }
     else if (r === "duck") { a.state = "duck"; a.st = 0; if (env.rng.chance(0.4)) env.sayKey(a, "duck", "shout"); }
+    else if (r === "spectate") { if (a.state === "walk" || a.state === "idle" || a.state === "watch" || a.state === "dodge") { a.state = "spectate"; a.st = 0; } }
     a.honked = false;
   }
   return true;
@@ -105,7 +110,10 @@ function post(a, env, dt, lookRange = 24) {
   a.wheel -= a.sp * dt / 0.34;
   a.crouch = damp(a.crouch, a.state === "duck" ? 1 : 0, 10, dt);
   a.waving = damp(a.waving, a.state === "watch" && a.wave ? 1 : 0, 9, dt);
-  if (a.state === "walk" || a.state === "idle" || a.state === "watch" || a.state === "work" || a.state === "pray" || a.state === "play" || a.state === "sit") lookAtCar(a, env, dt, lookRange); else a.look = damp(a.look, 0, 6, dt);
+  a.coverAmt = damp(a.coverAmt, a.hold === "none" && !a.bike && !a.seated && env.rain > (a.coverAmt > 0.5 ? 0.35 : 0.5) && (a.state === "walk" || a.state === "dodge" || a.state === "chase" || a.state === "idle" || a.state === "work" || a.state === "spectate") ? 1 : 0, 4, dt);
+  if (a.hold === "umbrella") a.umbAmt = damp(a.umbAmt, env.rain > (a.umbAmt > 0.5 ? 0.3 : 0.4) ? 1 : 0, 4.5, dt);     // opens in the rain, furled otherwise
+  if (a.spectate && env.show.on && env.arena && a.sp < 0.3 && !a.bump && a.state !== "dodge" && a.state !== "return" && !a.def.seated) a.yaw = dampAng(a.yaw, yawOf(env.arena.x - a.x, env.arena.z - a.z), 1.4, dt);
+  if (a.state === "walk" || a.state === "idle" || a.state === "watch" || a.state === "work" || a.state === "pray" || a.state === "play" || a.state === "sit" || a.state === "spectate" || (a.state === "cheer" && a.spectate)) lookAtCar(a, env, dt, lookRange); else { a.look = damp(a.look, 0, 6, dt); a.lookP = damp(a.lookP, 0, 6, dt); }
 }
 function render(a, env, dt) {
   poseHuman(a, env, dt); applyRoot(a);
@@ -142,8 +150,8 @@ function thinkWalker(a, env, dt) {
     case "walk": case "dodge": {
       a.st -= dt;
       if (a.threat && a.tc < a.reactT && a.state === "walk" && !def.noDodge) { startDodge(a, env, def.bike ? 1.2 : 1); a.state = "dodge"; a.st = 1.0; a.hopV = def.bike ? 0 : 3.4; if (env.rng.chance(0.7)) env.sayKey(a, "dodge", "shout"); }
-      else if (a.state === "dodge" && a.st <= 0) a.state = "walk";
-      let want = a.spd * def.speed * (a.state === "dodge" ? 0.55 : 1);
+      else if (a.state === "dodge" && a.st <= 0) a.state = a.spectate && env.show.on ? "spectate" : "walk";
+      let want = a.spd * def.speed * (a.state === "dodge" ? 0.55 : 1) * (1 + 0.3 * a.coverAmt);
       a.sp = damp(a.sp, want, 3, dt);
       if (onRun) { followRun(a, env, dt, a.sp); a.yaw = dampAng(a.yaw, a.tyaw, 7, dt); }
       else {
@@ -190,7 +198,14 @@ function thinkWalker(a, env, dt) {
       if (onRun) { offsetStep(a, env, dt, a.hx, a.hz); a.x = a.hx + a.ox; a.z = a.hz + a.oz; } else freeOffsets(a, env, dt);
       const lim = a.state === "startle" ? 0.9 : a.state === "cheer" ? a.cheerT : 1.3;
       if (a.state === "cheer" && a.hop === 0 && a.st < lim - 0.3) a.hopV = 2.4;
-      if (a.st >= lim) { a.state = "walk"; a.st = 3 + env.rng.f() * 6; }
+      if (a.st >= lim) { if (a.spectate && env.show.on) { a.state = "spectate"; a.st = 0; } else { a.state = "walk"; a.st = 3 + env.rng.f() * 6; } }
+      break;
+    }
+    case "spectate": {                                   // the Ramlila is on: stop and watch the figures, cheer at the bursts (see onEventPerson)
+      a.sp = damp(a.sp, 0, 6, dt);
+      if (onRun) { offsetStep(a, env, dt, a.hx, a.hz); a.x = a.hx + a.ox; a.z = a.hz + a.oz; } else freeOffsets(a, env, dt);
+      if (a.threat && a.tc < a.reactT && !def.noDodge) { startDodge(a, env); a.state = "dodge"; a.st = 1.0; a.hopV = 3.2; }
+      else if (!env.show.on || !a.spectate) { a.spectate = false; a.state = "walk"; a.st = 3 + env.rng.f() * 5; }
       break;
     }
     case "dust": {
@@ -224,10 +239,11 @@ function thinkStatic(a, env, dt) {
     // home behaviours: work loops, turn to face the car when it is near
     if (a.state !== a.homeState) a.state = a.homeState || "work";
     if (a.dCar < 16 && car.sp < 8 && a.waveT <= 0 && facingCarWide(a) && !a.noWave) { a.state = "watch"; a.st = 2.8 + env.rng.f() * 1.5; a.wave = env.rng.chance(0.8); a.waveT = 15 + env.rng.f() * 10; if (env.rng.chance(0.8)) env.sayKey(a, env.rng.chance(0.35) ? "joke" : "wave", env.rng.chance(0.35) ? "joke" : "say"); }
-    if (kind === "priest") {                       // ring the hand bell in bursts
+    if (kind === "priest") {                       // ring the hand bell in bursts; long and frequent at dawn and sunset (arati)
+      const arati = env.phase === "dawn" || env.phase === "sunset", len = arati ? 9 : 4.2, gap = arati ? 3 : 8;
       a.ringT -= dt;
-      if (a.ringT < 0 && a.ringT > -4.2) { a.work = damp(a.work, 1, 10, dt); a.ringPulse = (a.ringPulse || 0) - dt; if (a.ringPulse <= 0) { a.ringPulse = 0.55; env.sound("bell", a); } }
-      else { a.work = damp(a.work, 0, 6, dt); if (a.ringT <= -4.2) a.ringT = 8 + env.rng.f() * 10; }
+      if (a.ringT < 0 && a.ringT > -len) { a.work = damp(a.work, 1, 10, dt); a.ringPulse = (a.ringPulse || 0) - dt; if (a.ringPulse <= 0) { a.ringPulse = 0.55; env.sound("bell", a); } }
+      else { a.work = damp(a.work, 0, 6, dt); if (a.ringT <= -len) a.ringT = gap + env.rng.f() * gap * 1.2; }
     }
   }
   if (kind === "sadhu") a.yaw = dampAng(a.yaw, a.yawHome + (a.state === "watch" ? a.look * 0.3 : 0), 3, dt);
@@ -243,6 +259,11 @@ function onEventPerson(a, env, name, d) {
   if (a.bump || a.state === "dust") return;
   if (name === "honk") { if (a.dCar < 24 && env.rng.chance(a.def.kid ? 0.9 : 0.55)) { a.react = "startle"; a.honked = true; } }
   else if (name === "lightning") { if (!a.def.seated && env.rng.chance(0.4)) a.react = "duck"; }
+  else if (name === "showStart") { const ar = env.arena; if (ar && !a.def.seated && Math.hypot(a.x - ar.x, a.z - ar.z) < 260) { a.spectate = true; if (a.think === thinkWalker) a.react = "spectate"; } }
+  else if (name === "showEnd") { a.spectate = false; }
+  else if (name === "burst") {
+    if (a.spectate && env.time - a.lastCheer > 2.4 && env.rng.chance(a.def.kid ? 0.7 : 0.4)) { a.lastCheer = env.time; a.react = "cheer"; a.cheerKey = "show"; if (a.def.kid) env.sound("laugh", a); }
+  }
   else if (name === "zone" || name === "cleared") { if (a.dCar < (name === "cleared" ? 90 : 30) && !a.def.seated) { a.react = "cheer"; a.cheerKey = name === "cleared" ? "cleared" : "cheer"; if (a.def.kid) env.sound("laugh", a); } }
 }
 
@@ -324,7 +345,7 @@ export function spawnPeople(env) {
       followRun(a, env, 0, 0); a.yaw = a.tyaw; a.homeState = "walk"; claim(tmp.x, tmp.z); out.push(a);
     }
   }
-  const roadDevotees = nav.loops.length ? N(2) : N(5); place("devotee", roadDevotees, { keys: ["devotee", "devoteeF"] });
+  const roadDevotees = nav.loops.length ? N(3) : N(6); place("devotee", roadDevotees, { keys: ["devotee", "devoteeF"] });
   place("womanHead", N(3), {}); place("womanHip", N(2), {}); place("aunty", N(3), {}); place("uncle", N(2), {}); place("elder", N(1), {});
   place("kid", N(3), {});
   const bigRoads = roadRuns.filter((r) => r.width >= 4 && r.len > 50);
@@ -343,8 +364,8 @@ export function spawnPeople(env) {
       const a = makePerson(env, key, sp.x, sp.z, yawTo(sp.x, sp.z, zn.x, zn.z)); a.state = "work"; a.homeState = "work"; a.work = 0; a.ringT = 2 + rng.f() * 5; claim(sp.x, sp.z); out.push(a);
       env.addLamp(sp.x - Math.sin(a.yaw) * 0.5 - Math.cos(a.yaw) * 0.25, a.y + 1.2, sp.z - Math.cos(a.yaw) * 0.5 + Math.sin(a.yaw) * 0.25, { color: 0xffa640, intensity: 0.55, distance: 5, flicker: 0.5, glow: 0.4 });
       // a couple of praying devotees beside him
-      for (let k = 0; k < N(2); k++) {
-        const s2 = nav.spot({ cx: sp.x, cz: sp.z, minR: 1.6, maxR: 4.5, roadMin: 0.6, tries: 40, avoid: used, avoidR: 1.6 });
+      for (let k = 0; k < N(4); k++) {
+        const s2 = nav.spot({ cx: sp.x, cz: sp.z, minR: 1.6, maxR: 5.5, roadMin: 0.6, tries: 40, avoid: used, avoidR: 1.6 });
         if (!s2) continue; const d = makePerson(env, rng.chance(0.5) ? "prayM" : "prayF", s2.x, s2.z, yawTo(s2.x, s2.z, zn.x, zn.z));
         d.state = "pray"; d.homeState = "pray"; d.work = 0.6 + rng.f() * 0.4; claim(s2.x, s2.z); out.push(d);
       }
@@ -366,7 +387,7 @@ export function spawnPeople(env) {
     const gh = zoneOf(/ghat/i);
     if (gh) {
       const wd = (x, z, d) => { for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU; if (nav.isWater(x + Math.cos(a) * d, z + Math.sin(a) * d)) return a; } return null; };
-      for (let k = 0; k < N(3); k++) {
+      for (let k = 0; k < N(4); k++) {
         const sp = nav.spot({ cx: gh.x, cz: gh.z, minR: 3, maxR: 16, roadMin: 0.8, pad: 1.0, tries: 160, avoid: used, avoidR: 2.4, ok: (x, z) => wd(x, z, 4.2) !== null });
         if (!sp) continue;
         const wa = wd(sp.x, sp.z, 4.2), yaw = yawOf(Math.cos(wa), Math.sin(wa));
@@ -377,7 +398,43 @@ export function spawnPeople(env) {
   } catch (e) { console.error("[life] ghat", e); }
   // ---- kids playing ball
   try { spawnBallGame(env, out, used); } catch (e) { console.error("[life] ball game", e); }
+  // ---- the evening crowd around the Ramlila arena
+  try { spawnSpectators(env, out, used); } catch (e) { console.error("[life] spectators", e); }
   return out;
+}
+
+// A small crowd that gathers around the Ramlila maidan in the evening: on bleacher steps if the world built any, otherwise along the sides
+// of the arena, never in the line of sight between the two plinths. They turn to the arena and cheer during the show.
+function spawnSpectators(env, out, used) {
+  const { nav, rng } = env, ar = env.arena; if (!ar) return;
+  const want = Math.max(5, Math.round(14 * env.pop)), hl = ar.halfLength || ar.radius || 60, hw = ar.halfWidth || hl * 0.4;
+  const fx = -Math.sin(ar.yaw || 0), fz = -Math.cos(ar.yaw || 0), sx = -fz, sz = fx;                 // arena axis (ravana -> ram) and its perpendicular
+  const at = (u, v) => ({ x: ar.x + fx * u + sx * v, z: ar.z + fz * u + sz * v });
+  const seats = [], ground = [];
+  // bleacher tiers: scan the two long sides for flat raised stone (the world builds three low tiers there)
+  for (const dir of [-1, 1]) for (let v = hw - 4.6; v <= hw - 0.4; v += 0.5) for (let u = -hl + 10; u <= hl - 10; u += 0.7) {
+    const p = at(u, dir * v), top = nav.surfaceTop(p.x, p.z, 0.25, 3.2);
+    if (top !== null && nav.freeOf(p.x, p.z, 0.42, top)) seats.push({ x: p.x, z: p.z, y: top });
+  }
+  if (seats.length < want * 2) {                                                  // no bleachers (yet): stand along the sides of the field instead
+    for (let k = 0; k < 600 && ground.length < 120; k++) {
+      const u = (rng.f() * 2 - 1) * (hl - 12), v = (rng.chance(0.5) ? 1 : -1) * (hw - 3 - rng.f() * 8), p = at(u, v);
+      if (Math.abs(u) < hl * 0.5 + 14 && Math.abs(v) < 14) continue;
+      if (nav.walkable(p.x, p.z, 0.7) && nav.freeOf(p.x, p.z, 0.45)) ground.push({ x: p.x, z: p.z, y: nav.H(p.x, p.z) });
+    }
+  }
+  const pool = seats.length >= want ? seats : seats.concat(ground), picked = [];
+  const taken = (c) => picked.some((q) => (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < 1.15 * 1.15) || used.some((q) => (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < 1.5 * 1.5);
+  let guard = 0;
+  while (picked.length < want && pool.length && guard++ < 400) {                  // little groups: a seat plus its neighbours
+    const c = pool[(rng.f() * pool.length) | 0]; if (taken(c)) continue; picked.push(c);
+    const near = pool.filter((q) => q !== c && (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < 4.2 * 4.2 && !taken(q)).sort(() => rng.f() - 0.5);
+    for (const q of near.slice(0, rng.int(3))) if (picked.length < want && !taken(q)) picked.push(q);
+  }
+  picked.forEach((c, i) => {
+    const key = i % 5 === 4 ? "watcherK" : i % 2 ? "watcherF" : "watcherM", yaw = yawOf(ar.x - c.x, ar.z - c.z) + (rng.f() - 0.5) * 0.5;
+    const a = makePerson(env, key, c.x, c.z, yaw); a.y = c.y; a.gy = c.y; a.actKey = "spectator"; a.state = "work"; a.homeState = "work"; a.noWave = rng.chance(0.6); a.yawHome = yaw; a.hx0 = c.x; a.hz0 = c.z; out.push(a);
+  });
 }
 
 function spawnChai(env, out, used) {
@@ -448,7 +505,8 @@ function spawnBallGame(env, out, used) {
 }
 function stepBall(g, env, dt) {
   const kids = g.kids, r = g.ball.root, nav = env.nav;
-  const kid = kids[g.holder];
+  let kid = kids[g.holder];
+  if (kid.away) { const nx = kids.findIndex((k) => !k.away); if (nx < 0) { if (!g.ball.hidden) g.ball.hide(); return; } g.holder = nx; kid = kids[nx]; g.t = 1; g.st = "wait"; }     // some kids have gone home for the night
   const near = kid.lod === 0 || kids.some((k) => k.lod === 0);
   if (!near) return;
   g.t -= dt;
@@ -456,7 +514,8 @@ function stepBall(g, env, dt) {
     const hx = kid.x - Math.sin(kid.yaw) * 0.5, hz = kid.z - Math.cos(kid.yaw) * 0.5;
     g.bx += (hx - g.bx) * Math.min(1, dt * 6); g.bz += (hz - g.bz) * Math.min(1, dt * 6); g.by = nav.H(g.bx, g.bz) + 0.135;
     if (g.t <= 0 && kid.state === "play") {
-      const nx = (g.holder + 1 + (Math.random() < 0.4 ? 1 : 0)) % kids.length, tgt = kids[nx === g.holder ? (nx + 1) % kids.length : nx];
+      const others = kids.filter((k, i) => !k.away && i !== g.holder); if (!others.length) return;
+      const tgt = others[(Math.random() * others.length) | 0];
       kid.kickT = 0.45; g.st = "kick"; g.t = 0.2; g.next = kids.indexOf(tgt); kid.yaw = yawOf(tgt.x - kid.x, tgt.z - kid.z);
     }
   } else if (g.st === "kick") {
@@ -478,10 +537,11 @@ function thinkKid(a, env, dt) {
   if (a.state !== "return") a.sp = damp(a.sp, 0, 8, dt);
   if (a.threat && a.tc < a.reactT && a.state !== "dodge") { startDodge(a, env); a.state = "dodge"; a.st = 1.0; a.hopV = 3.4; if (env.rng.chance(0.7)) env.sayKey(a, "dodge", "shout"); }
   if (a.state === "dodge") { a.st -= dt; freeOffsets(a, env, dt); if (a.st <= 0) a.state = "play"; }
-  else if (a.state === "startle" || a.state === "cheer" || a.state === "duck") { a.st += dt; freeOffsets(a, env, dt); const lim = a.state === "startle" ? 0.9 : a.state === "cheer" ? (a.cheerT || 2.5) : 1.3; if (a.st >= lim) a.state = "play"; }
+  else if (a.state === "startle" || a.state === "cheer" || a.state === "duck") { a.st += dt; freeOffsets(a, env, dt); const lim = a.state === "startle" ? 0.9 : a.state === "cheer" ? (a.cheerT || 2.5) : 1.3; if (a.st >= lim) a.state = a.spectate && env.show.on ? "spectate" : "play"; }
   else if (a.state === "dust") { a.st -= dt; if (a.st <= 0) a.state = "return"; }
   else if (a.state === "return") { if (walkHome(a, env, dt)) a.state = "play"; }
   else if (a.state === "watch") { a.st -= dt; a.yaw = dampAng(a.yaw, yawOf(-a.rx, -a.rz), 4, dt); if (a.st <= 0 || a.dCar > 24) a.state = "play"; }
+  else if (a.spectate && env.show.on) { a.state = "spectate"; freeOffsets(a, env, dt); }
   else {
     a.state = "play";
     if (a.game) a.yaw = dampAng(a.yaw, yawOf(a.game.bx - a.x, a.game.bz - a.z), 4, dt);

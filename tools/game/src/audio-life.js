@@ -1,14 +1,16 @@
 // The living world (owner: audio agent): positional waterfalls from ctx.world.waterfalls and the soft animal / pedestrian
-// voices on `life:sound {kind,x,y,z}` (cow, dog, monkey, peacock, goat, elephant, bird, frog, yelp, laugh, bell).
+// voices on `life:sound {kind,x,y,z}` (cow, dog, monkey, peacock, goat, elephant, bird, frog, yelp, laugh, bell, pandit: a priest's soft murmured chant).
 // Waterfalls: one shared roar (body + spray + faint plunge thud, with slow turbulence) tapped by up to three chains that follow
 // the three most audible falls (gain, low-pass and pan from the camera). Voices: a small formant "voice" synth (a sawtooth through
 // parallel band-passes with pitch / formant glides, vibrato, tremolo, breath) plus a few bespoke patches. Everything is
 // positional (chain()), rate-limited per kind and capped at four concurrent voices; quiet by design.
-import { clamp, rr, fin, glide, setPan, G, F, O, pan, loopSrc, shot, thump, tick, ring, chain, spatial, voicePool, curveSat } from "./audio-util.js";
+import { clamp, rr, fin, glide, setPan, G, F, O, pan, loopSrc, thump, tick, ring, chain, spatial, voicePool } from "./audio-util.js";
+import { voice as voiceSynth } from "./audio-voice.js";
 
 const WF_GAIN = 0.1, LIFE_GAIN = 0.55;
-const KIND_GAIN = { cow: 1.5, dog: 1.5, monkey: 1.1, peacock: 0.7, goat: 1, elephant: 0.7, bird: 1, frog: 1.2, yelp: 1.4, laugh: 1.5, bell: 1 };
-const MIN_GAP = { cow: 4, dog: 1.2, monkey: 1.8, peacock: 5, goat: 2.5, elephant: 6, bird: 0.7, frog: 0.4, yelp: 0.25, laugh: 1.2, bell: 0.8 };   // seconds between voices of one kind
+const KIND_GAIN = { cow: 1.5, dog: 1.5, monkey: 1.1, peacock: 0.7, goat: 1, elephant: 0.7, bird: 1, frog: 1.2, yelp: 1.4, laugh: 1.5, bell: 1, pandit: 1.9 };   // pandit: measured about 6 dB under the other voices at 5 m (soft, but still heard over rain and the engine)
+const REACH = { pandit: { ref: 7, roll: 0.7 } };   // a chant carries a little further than a bark does: still faint beyond about 25 m
+const MIN_GAP = { cow: 4, dog: 1.2, monkey: 1.8, peacock: 5, goat: 2.5, elephant: 6, bird: 0.7, frog: 0.4, yelp: 0.25, laugh: 1.2, bell: 0.8, pandit: 2.4 };   // seconds between voices of one kind
 
 export function createAudioLife(env) {
   const { ac, noise, buses, Q } = env, ctx = env.ctx, sfx = buses.sfx;
@@ -42,26 +44,7 @@ export function createAudioLife(env) {
   }
 
   // ------------------------------------------------------------------------------------------------ voices
-  // a vocal-ish tone: sawtooth -> parallel formant band-passes -> amplitude envelope. o: {f:[[t,hz]...], dur, forms:[[hz,q,gain,endHz?]...],
-  // amp, atk, rel, type, vib:[hz,fraction], trem:[hz,depth], breath, buzz}
-  function voice(dest, t, o) {
-    const os = ac.createOscillator(); os.type = o.type || "sawtooth";
-    os.frequency.setValueAtTime(o.f[0][1], t); for (let i = 1; i < o.f.length; i++) os.frequency.linearRampToValueAtTime(o.f[i][1], t + o.f[i][0]);
-    const g = G(ac, 0), mx = G(ac, 1), atk = o.atk || 0.02, rel = o.rel || 0.1, dur = o.dur;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.amp, t + atk); g.gain.setValueAtTime(o.amp, t + Math.max(atk, dur - rel)); g.gain.linearRampToValueAtTime(0, t + dur);
-    for (const [ff, q, fg, fe] of o.forms) {
-      const b = F(ac, "bandpass", ff, q), gg = G(ac, fg); if (fe) { b.frequency.setValueAtTime(ff, t); b.frequency.linearRampToValueAtTime(fe, t + dur); }
-      os.connect(b); b.connect(gg); gg.connect(mx);
-    }
-    if (o.breath) { const nz = shot(ac, noise.mono, t, dur + 0.05), nb = F(ac, "bandpass", o.forms[0][0] * 1.8, 1.2), ng = G(ac, o.breath); nz.connect(nb); nb.connect(ng); ng.connect(mx); }
-    let tail = mx;
-    if (o.trem) { const tg = G(ac, 1 - o.trem[1] / 2), l = O(ac, "sine", o.trem[0]), lg = G(ac, o.trem[1] / 2); l.connect(lg); lg.connect(tg.gain); l.start(t); l.stop(t + dur + 0.1); tail.connect(tg); tail = tg; }
-    if (o.buzz) { const sh = ac.createWaveShaper(); sh.curve = curveSat(o.buzz); tail.connect(sh); tail = sh; }
-    tail.connect(g); g.connect(dest);
-    if (o.vib) { const l = O(ac, "sine", o.vib[0]), lg = G(ac, o.f[0][1] * o.vib[1]); l.connect(lg); lg.connect(os.frequency); l.start(t); l.stop(t + dur + 0.1); }
-    os.start(t); os.stop(t + dur + 0.08);
-    return t + dur;
-  }
+  const voice = (dest, t, o) => voiceSynth(env, dest, t, o);   // the shared formant synth (audio-voice.js): sawtooth -> formant band-passes -> envelope
   const chirp = (dest, t, f0, f1, dur, amp, vib) => {   // a clean bird whistle
     const o = O(ac, "sine", f0), g = G(ac, 0); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
     if (vib) { const l = O(ac, "sine", vib), lg = G(ac, f1 * 0.012); l.connect(lg); lg.connect(o.frequency); l.start(t); l.stop(t + dur + 0.1); }
@@ -121,6 +104,31 @@ export function createAudioLife(env) {
       for (let i = 0; i < n; i++) { ring(env, D, tt, f * rr(0.98, 1.02), [[1, 0.5, 0.7], [2.32, 0.35, 0.5], [3.9, 0.22, 0.35]], 0.35); tick(env, D, tt, 4200, 1.4, 0.02, 0.12); tt += rr(0.28, 0.4); }
       return tt;
     },
+    pandit(D, t) {      // a priest's murmured chant: a soft low monotone of syllables (sa ri ga ma ...), sometimes a long "om", a "na-ma-ste" or "shri ra-ma"; 1 to 2 s, never loud
+      const f0 = rr(104, 132), r = Math.random(), V = {   // vowel formants (Hz, Q, gain)
+        a: [[690, 6, 1], [1120, 8, 0.5], [2600, 10, 0.1]], i: [[310, 6, 1], [2200, 9, 0.45], [3000, 10, 0.1]], u: [[330, 6, 1], [820, 7, 0.35], [2400, 10, 0.05]],
+        e: [[510, 6, 1], [1850, 9, 0.45], [2700, 10, 0.1]], o: [[470, 6, 1], [880, 7, 0.45], [2500, 10, 0.06]] };
+      const syl = (tt, c, v, dur, semi, amp) => {   // a consonant onset (hiss, hum or a soft tap), then the vowel through its formants; returns the end time
+        const f = f0 * Math.pow(2, semi / 12);
+        if (c === "s") tick(env, D, tt - 0.04, 5200, 1, 0.05, 0.09, "highpass");
+        else if (c === "m" || c === "n") voice(D, tt - 0.07, { f: [[0, f]], dur: 0.08, forms: [[260, 6, 1], [1100, 8, 0.08]], amp: amp * 0.8, atk: 0.03, rel: 0.03 });
+        else if (c) tick(env, D, tt - 0.008, 380, 1, 0.025, 0.14, "lowpass");
+        return voice(D, tt, { f: [[0, f], [dur, f * 0.985]], dur, forms: V[v], amp, atk: 0.035, rel: 0.07, breath: 0.12, vib: [4.8, 0.004] });
+      };
+      let tt = t + 0.1;
+      if (r < 0.5) {   // sargam: sa ri ga ma pa dha ni, a few in a row, the last one longer and lower
+        const names = [["s", "a"], ["r", "i"], ["g", "a"], ["m", "a"], ["p", "a"], ["d", "a"], ["n", "i"]], n = 4 + ((Math.random() * 3) | 0), i0 = (Math.random() * 3) | 0, acc = [0, 0, 2, 0, 0, 0, 1];
+        for (let k = 0; k < n; k++) { const [c, v] = names[(i0 + k) % 7], last = k === n - 1; tt = syl(tt, c, v, last ? 0.34 : 0.2, acc[k % 7] - (last ? 2 : 0), 0.3) + 0.07; }
+      } else if (r < 0.7) {   // "oooom": a long rounded vowel closing into a nasal hum
+        const e = syl(tt, "", "o", 0.8, 0, 0.32);
+        tt = voice(D, e - 0.05, { f: [[0, f0 * 0.99], [0.45, f0 * 0.96]], dur: 0.5, forms: [[250, 6, 1], [1000, 8, 0.1]], amp: 0.26, atk: 0.08, rel: 0.25 });
+      } else if (r < 0.88) {   // "na-ma-ste": a greeting with a little lilt
+        tt = syl(tt, "n", "a", 0.18, 0, 0.3) + 0.06; tt = syl(tt, "m", "a", 0.17, 2, 0.3) + 0.06; tt = syl(tt, "s", "e", 0.38, -1, 0.28);
+      } else {   // "shri ra-ma", twice
+        for (let k = 0; k < 2; k++) { tt = syl(tt, "s", "i", 0.2, 0, 0.3) + 0.07; tt = syl(tt, "r", "a", 0.2, 2, 0.3) + 0.06; tt = syl(tt, "m", "a", 0.3, -1, 0.28) + 0.18; }
+      }
+      return tt;
+    },
   };
   let lastBump = -9;
   function lifeBump(d) {   // the car bumps someone (never hurt, always comic): a soft cloth thump and a small rubbery "boing"; the yelp itself arrives on life:sound
@@ -138,7 +146,7 @@ export function createAudioLife(env) {
   function lifeSound(d) {
     const kind = String(d.kind || ""), S = SOUNDS[kind]; if (!S) return;
     const now = ac.currentTime; if (now - (last[kind] || -9) < (MIN_GAP[kind] || 1)) return;
-    const c = chain(env, sfx, d.x, d.y, d.z, { ref: 5, roll: 0.9, send: 0.2, gain: LIFE_GAIN * (KIND_GAIN[kind] || 1) }); if (c.gain < 0.03) return;
+    const rc = REACH[kind] || {}, c = chain(env, sfx, d.x, d.y, d.z, { ref: rc.ref || 5, roll: rc.roll || 0.9, send: 0.2, gain: LIFE_GAIN * (KIND_GAIN[kind] || 1) }); if (c.gain < 0.03) return;
     if (!pool.claim(now, now + 2, c.gain, () => glide(c.dest.gain, 0, ac.currentTime, 0.03))) return;
     last[kind] = now; S(c.dest, now + 0.01);
   }

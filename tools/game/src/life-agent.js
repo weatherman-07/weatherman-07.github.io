@@ -53,9 +53,13 @@ export const offsetMag = (a) => Math.sqrt(a.ox * a.ox + a.oz * a.oz);
 
 // head turns towards the car (a.look is a yaw relative to the body, used by poses)
 export function lookAtCar(a, env, dt, range = 24, maxTurn = 1.15) {
-  let target = Math.sin(a.t * 0.37 + a.ph2) * 0.38 * (a.state === "idle" || a.state === "work" || a.state === "sit" ? 1 : 0.4);   // a lazy look-around when nobody is watching
-  if (a.dCar < range) { const rel = angDiff(yawOf(-a.rx, -a.rz), a.yaw); if (Math.abs(rel) < 2.5) target = clamp(rel, -maxTurn, maxTurn); }
-  a.look = damp(a.look, target, 5, dt);
+  let target = Math.sin(a.t * 0.37 + a.ph2) * 0.38 * (a.state === "idle" || a.state === "work" || a.state === "sit" ? 1 : 0.4), tp = 0;   // a lazy look-around when nobody is watching
+  const ar = env.arena;
+  if (a.spectate && ar && env.show.on) {                 // during the Ramlila everybody looks at the figures (and the sky above them)
+    const dx = ar.x - a.x, dz = ar.z - a.z, rel = angDiff(yawOf(dx, dz), a.yaw);
+    target = clamp(rel, -maxTurn, maxTurn); tp = clamp(Math.atan2(15, Math.max(Math.sqrt(dx * dx + dz * dz), 10)), 0.1, 0.55);
+  } else if (a.dCar < range) { const rel = angDiff(yawOf(-a.rx, -a.rz), a.yaw); if (Math.abs(rel) < 2.5) target = clamp(rel, -maxTurn, maxTurn); }
+  a.look = damp(a.look, target, 5, dt); a.lookP = damp(a.lookP, tp, 4, dt);
 }
 
 // -------------------------------------------------------------------------------------------- paths

@@ -18,8 +18,16 @@ export async function createNav(ctx, rng) {
   const canCast = !!(phys && typeof phys.raycast === "function");
 
   // ---------------------------------------------------------------- keepOut spatial grid
-  const KC = 16, kgrid = new Map();
+  const KC = 16, kgrid = new Map(), AR = W.arena || null;
+  // the Ramlila maidan is covered by a tiling of big keepOut circles (no props on the field), but its open ground is for people and
+  // animals: leave those tile circles out of the lookup grid (the plinths, bleachers and stalls are still solid colliders / small circles)
+  const isArena = (k) => {
+    if (!AR || !AR.halfLength) return false;
+    const fx = -Math.sin(AR.yaw), fz = -Math.cos(AR.yaw), dx = k.x - AR.x, dz = k.z - AR.z, u = dx * fx + dz * fz, v = -dx * fz + dz * fx;
+    return k.r >= 12 && k.r <= 22 && Math.abs(u) <= AR.halfLength + 4 && Math.abs(v) <= AR.halfWidth + 4;
+  };
   keep.forEach((k, i) => {
+    if (isArena(k)) return;
     const x0 = Math.floor((k.x - k.r) / KC), x1 = Math.floor((k.x + k.r) / KC), z0 = Math.floor((k.z - k.r) / KC), z1 = Math.floor((k.z + k.r) / KC);
     for (let a = x0; a <= x1; a++) for (let b = z0; b <= z1; b++) { const key = a * 4096 + b; let l = kgrid.get(key); if (!l) kgrid.set(key, l = []); l.push(i); }
   });
@@ -96,15 +104,21 @@ export async function createNav(ctx, rng) {
     return !hit;
   };
 
+  // y of a flat static surface (bleacher step, plinth, low wall) between minUp and maxUp above the terrain, else null
+  const surfaceTop = (x, z, minUp, maxUp) => {
+    const h = H(x, z), hit = castDown(x, h + maxUp + 3, z, maxUp + 4);
+    if (!hit || !hit.normal || hit.normal.y < 0.9 || !STATIC_KINDS.has(hit.kind)) return null;
+    const up = hit.point.y - h; return up >= minUp && up <= maxUp ? hit.point.y : null;
+  };
   // is a ball of radius r (floating just above the ground) free of props and buildings? used so heavy bodies never spawn inside other things
   let qWorld = false;
   const R_ = ctx.RAPIER, QR = { x: 0, y: 0, z: 0, w: 1 }, QP = { x: 0, y: 0, z: 0 }, ballCache = new Map();
-  const freeOf = (x, z, r) => {
+  const freeOf = (x, z, r, y0) => {
     if (!canCast || !R_ || !phys.world || typeof phys.world.intersectionWithShape !== "function") return true;
     try {
       if (!qWorld) { qWorld = true; if (typeof phys.world.updateSceneQueries === "function") phys.world.updateSceneQueries(); }
       const key = Math.round(r * 10); let ball = ballCache.get(key); if (!ball) ballCache.set(key, ball = new R_.Ball(r));
-      QP.x = x; QP.y = H(x, z) + r + 0.55; QP.z = z;
+      QP.x = x; QP.y = (y0 === undefined ? H(x, z) : y0) + r + 0.55; QP.z = z;
       return !phys.world.intersectionWithShape(QP, QR, ball, undefined, groups(0xffff, GROUP.PROP | GROUP.WORLD));
     } catch (e) { return true; }
   };
@@ -237,7 +251,7 @@ export async function createNav(ctx, rng) {
   };
 
   return {
-    H, WL, R, runs, nWorldRuns, loops, ponds, clusters, perches, zones, zone, blocked, isWater, wetNear, walkable, ground, deckAt, clearLine, sampleRun, roadDist, spot, perchNear, slopeOk, inGrid, freeOf,
+    H, WL, R, runs, nWorldRuns, loops, ponds, clusters, perches, zones, zone, blocked, isWater, wetNear, walkable, ground, deckAt, clearLine, sampleRun, roadDist, spot, perchNear, slopeOk, inGrid, freeOf, surfaceTop,
     deepAt(x, z) { const i = ci(x), j = ci(z); if (i < 2 || j < 2 || i >= N - 2 || j >= N - 2) return false; return mask[j * N + i] && mask[j * N + i + 1] && mask[j * N + i - 1] && mask[(j + 1) * N + i] && mask[(j - 1) * N + i] ? true : false; },
     cell: (c) => ({ x: cx(c % N), z: cx((c / N) | 0) }),
     stats() { return { runs: runs.length, worldRuns: nWorldRuns, loops: loops.length, ponds: ponds.length, perches: perches.length, clusters: clusters.length }; },

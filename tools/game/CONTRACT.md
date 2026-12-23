@@ -50,7 +50,8 @@ Wait for the overlay (`.game.on`) before sending key events, e.g. `window.dispat
 | **D: atmosphere/lighting** | `atmosphere.js`, `atmo-*.js` |
 | **E: audio** | `audio.js`, `audio-*.js` |
 | **F: ui, input, camera** | `ui.js`, `ui-*.js`, `input.js`, `camera.js`, `game.css` |
-| **G: life (pedestrians + animals)** | `life.js`, `life-*.js` |
+| **G: life (pedestrians + animals + pandits)** | `life.js`, `life-*.js` |
+| **H: show (Ramlila: colossal Ravana + Ram, arrow, fireworks)** | `show.js`, `show-*.js` |
 | integrator (main session) | `main.js`, `config.js`, `events.js`, `progress.js`, this file |
 
 ## Conventions
@@ -60,8 +61,8 @@ Wait for the overlay (`.game.on`) before sending key events, e.g. `window.dispat
 * `ctx.THREE`/`ctx.RAPIER` are provided; you may also `import * as THREE from "three"` / addons from `"three/examples/jsm/..."` (same bundle copy).
 * Palette (dark theme): ink `#0a0a0a`, accent yellow `#ffd60a`, saffron `#ff8a1f`, vermilion `#c2271a`, cream `#efe9d6`, weathered stone `#6b6558`, moss `#2c3a24`. Warm lamp light (about `#ffb347`) vs cool moon (about `#8fa6d6`).
 * Factories are called in this order and may use any `ctx` field created **before** them at construction time (later fields exist by the first `update`):
-  `ui` -> renderer/scene/camera -> `physics` -> `atmosphere` -> `world` -> (`zones` built by main) -> `vehicle` -> `interactions` -> `life` -> `input` -> `cam` -> `audio`.
-* Frame order (main.js): `input.update` -> `vehicle.update` -> `physics.step` -> `vehicle.sync` -> `world.update` -> `interactions.update` -> `life.update` -> zone checks -> `atmosphere.update` -> `audio.update` -> `cam.update` -> `ui.update` -> `atmosphere.render`.
+  `ui` -> renderer/scene/camera -> `physics` -> `atmosphere` -> `world` -> (`zones` built by main) -> `vehicle` -> `interactions` -> `life` -> `show` -> `input` -> `cam` -> `audio`.
+* Frame order (main.js): `input.update` -> `vehicle.update` -> `physics.step` -> `vehicle.sync` -> `world.update` -> `interactions.update` -> `life.update` -> `show.update` -> zone checks -> `atmosphere.update` -> `audio.update` -> `cam.update` -> `ui.update` -> `atmosphere.render`.
   While `ctx.paused` is true only `input`, `cam`, `ui` and `render` run.
 
 ## `ctx`
@@ -202,3 +203,49 @@ Pedestrians and animals that make the world feel inhabited, chunky and charming 
 
 ### ui (F) also
 * Pause menu has a "rain sound" selector bound to `ctx.audio.rainPresets/setRain/rain` (hide it if `ctx.audio.rainPresets` is missing).
+
+## Additions (round 3): time of day and weather clock
+
+`ctx.clock` (integrator-owned, `src/clock.js`, created first, updated every unpaused frame) is the single source of truth for time of day and weather.
+Nobody else mutates time or weather except through its methods. It persists in localStorage `weather-clock`.
+
+```
+hour (0..24 float)  day  mode ("cycle"|"fixed")  cycleMinutes (3|6|12|24|48 real minutes per 24 h, default 12)
+phase (id: midnight|dawn|morning|noon|afternoon|sunset|evening|night)  phaseLabel  timeString "HH:MM"  lapsing (bool, fast-forward in progress)
+weatherMode ("auto"|clear|cloudy|drizzle|storm|fog)  weather (discrete target id)
+rain cloud fog lightning wind        smoothed 0..1 values (ease ~6 s towards the weather's target): USE THESE for visuals/audio, not the id
+sunDir moonDir (THREE.Vector3 unit vectors towards the bodies; +X east, -Z north, Y up)  sunElev (-1..1)
+daylight 0..1   twilight 0..1 (peaks at sunrise/sunset)   night 0..1 (deep dark)   overcast 0..1 (clouds+rain dimming)   lampLevel 0..1 (1 = every lamp fully on)
+PRESETS [{id,label,hour,from}]   WEATHERS [{id,label}]
+setHour(h, instant=true)  setPreset(id, lapseSeconds=0)  setMode(m)  setCycleMinutes(m)  setWeather(idOr"auto")  timeLapseTo(hour, seconds)  celebrate()
+```
+Events: `clock:phase {phase,label,hour}` (on every phase change), `clock:weather {type}`, `clock:set {hour|mode}` (a manual change).
+First visit starts at 22:30 in a storm (the original look); later visits resume the saved hour.
+Finishing every writeup calls `clock.celebrate()`: the weather clears and the clock time-lapses to sunrise in 14 s, then time keeps flowing (the old separate "clearing" dawn is replaced by this; `atmosphere.setClearing` is still called with 0 and may be ignored; `atmosphere.state.clearing` should now mean "bright and calm" = `daylight * (1 - rain)`).
+
+Who does what for round 3:
+* **atmosphere (D)**: drives the whole look from `ctx.clock`: sun/moon arcs and light colour/intensity, sky gradient per phase (midnight deep blue + stars + big moon, dawn pink-gold with mist, morning fresh bright blue-gold, noon high crisp sun, afternoon warm, sunset orange-crimson with long shadows, evening purple-indigo with first stars and lamps, night), cloud cover, fog colour/density, rain and lightning from `clock.rain/lightning/wind` (storm weather = the old look), env map regeneration (throttled), shadow direction from the sun by day and the moon by night, bloom/grade per phase, lamp pool scales all lamps by `clock.lampLevel` (glow sprites + real lights), smooth transitions with no pops.
+* **audio (E)**: ambience follows the clock: birds in the day (more at dawn), crickets/frogs at night, owls at midnight, a temple bell at dawn and at sunset (arati), distant thunder only with `clock.lightning`, rain bed from `clock.rain` (the rain preset still applies), wind from `clock.wind`, music mood by phase (brighter by day, softer at night). Never louder than now.
+* **ui (F)**: a clock widget in the HUD (digital time, phase name, sun/moon and weather icons), a "time and weather" section in the pause menu (play/pause time, speed, 8 time presets, a 24 h scrubber, weather buttons incl. Auto) bound to the `ctx.clock` setters, a banner on `clock:phase` ("sunset"), minimap/compass readable in daylight.
+
+## Additions (round 4): pandits, the Ramlila show, hold-F fast forward
+
+Owner's direction: this is the seed of a long-term **mythological city of real South Indian temples** (e.g. a huge meditating Shiva by the sea like Murudeshwar), so the map will grow much larger later. Keep new code data-driven and the world size a parameter (`WORLD_RADIUS` in config.js is not final); no hard-coded assumptions that the world is 150 m wide. Everything below is reverent, stylised, chunky and toy-like, never mocking.
+
+### Writeups come from pandits (replaces the glowing flower rangoli)
+The writeup zones must no longer look like glowing flower discs. At each zone a **pandit** (a priest-scholar) near the temple hands you the writeup:
+* **interactions (C)**, in `interact-zones.js`: remove the rangoli/kolam disc and flower look. Each zone becomes a small scholar's station: a carved stone lectern (vyasa peetham) on a low platform with a lit lamp, the existing title stele/plate, a glowing palm-leaf manuscript bundle on the lectern (dim and calm once visited), a slim warm beacon so players can still spot stations from afar (much subtler and narrower than the old light pillar, no flower petals), and a diya ring. Expose `ctx.interactions.zoneAnchors[i] = { pandit: {x,y,z,yaw}, lectern: {x,y,z} }` (pandit stands behind the lectern, `yaw` = facing the approach, i.e. away from the landmark). Keep `zone:enter`/visited/`cleared` reactions (light surge yes, flower burst no: use sparks/lamp flares).
+* **life (G)**: spawn one **pandit** per zone at `zoneAnchors[i].pandit` (white dhoti and angavastram, tilak, sacred thread, shaved head with a sikha or turban, beard, round glasses for a couple of them, holding a palm-leaf manuscript; each with a different robe accent colour and a name like "Pandit Shastri"). Animations: idle reading and nodding, looks up and steps forward with a namaste when the car approaches (within about 22 m), holds the manuscript out and says a short line in a speech bubble when the car enters the zone (`zone:enter`, e.g. "Namaste! A writeup for you, beta", "Take it, take it, it is a good one", "Mind the kernel, beta") and blesses you with raised palm on first discovery, then a calmer nod on revisits; after `cleared` he joins the cheering. Emit `life:sound {kind:"pandit"}` for murmured chanting/greetings. Never movable obstacles: the pandit is a sensor, the lectern is a static collider.
+* **ui (F)**: the discovery card header should say a pandit hands you the writeup (use `zone.post` plus the pandit's name if `ctx.life.pandits?.[i]?.name` exists), instead of "NEW WRITEUP FOUND"; the HUD tracker/compass wording can stay "writeups".
+
+### The Ramlila arena (world B) and the show (show agent H)
+* **world (B)**: carve a flat, drivable **Ramlila maidan** in the city, visible from the main avenue: radius at least 60 m, two stepped stone plinths (about 16 m wide, 3 m tall, with steps, lamp rows and marigold garlands, static colliders only on the plinths) about 60 m apart facing each other, a low surrounding wall/bleachers/market stalls and fairy lights, with paths in and out for the car. Export `world.arena = { x, z, yaw, radius, ravana: {x, z, yaw}, ram: {x, z, yaw}, plinthTop: y }` (`yaw` = car-forward convention; ravana faces ram and vice versa) and add the arena to `keepOut` (but leave the open ground drivable). Relocate or trim any existing scenery that collides; you may move things, keeping every zoneSlot valid.
+* **show (H)**: `createShow(ctx)` (async) builds two **colossi of the same height (about 34 m including the plinth is not counted: figures 30 to 34 m tall)**, standing on the plinths, **non-interactable** (no colliders on the figures):
+  * **Ravana**: ten heads in a fan (central head largest, crowned, fierce painted faces: ochre, red, green, blue, each with big moustaches, bulging eyes with emissive pupils), twenty arms holding weapons (mace, sword, trident, bow, shield, axe, spear, discus), ornate armour, gold jewellery, dhoti, blazing bloom-friendly lamp accents. Idle animation: slow breathing, heads turning slightly, eyes flickering, arms swaying.
+  * **Ram**: blue-skinned, crowned (mukut), calm face, jewellery, yellow dhoti, quiver, a huge bow (kodanda), archer's stance. Idle: calm breathing, flowing garments.
+  * **The show loop**: auto-starts when the clock enters the `evening` phase (and may be replayed with `ctx.show.play()`; also play once shortly after the player first drives into the arena if it has not played in the last ~4 real minutes; never overlap itself): Ram draws the bow, a giant flaming arrow flies in a graceful arc (trail, light) and hits Ravana's chest, Ravana ignites (animated fire shaders, sparks, smoke), each head bursts in turn into fireworks, the figure collapses in a tower of flame and embers, then **fireworks fill the sky over the whole city** (peony, willow, ring, crackle, palm, multi-colour, launched from around the arena and the city, up to about a minute), and the effigy is restored (fading back from the embers over about 20 s). During the day show smaller bursts or skip the fireworks glow gracefully (they still must look fine at dusk, the intended time).
+  * Events: `show:start`, `show:arrow {x,y,z}`, `show:ignite {x,y,z}`, `show:burst {x,y,z,color,size}` (audio plays a delayed boom by distance), `show:collapse {x,y,z}`, `show:end`. Show a ui banner when it starts ("Ramlila: Ram and Ravana"). Real lights: only via `ctx.atmosphere.lamps.add` (a fire needs a flickering lamp, moving: re-use handles by `setIntensity`; flashes for bursts may be faked with additive sprites). Performance budget: each figure at most about 120k triangles, use instancing for repeated parts (arms, crowns, jewellery), fireworks as a pooled `Points` system (at most about 8000 particles) with additive blending and fog off, sleep entirely when far from the camera (still update the schedule).
+* **audio (E, after the clock work)**: bow twang, arrow whoosh, fire roar/crackle (positional), firework launch whistle + delayed boom + crackle, a cheering crowd, conch (shankh) at the start and end, dhol drum rhythm during the burning, all from `show:*` events (positional where it makes sense, quiet and rate-limited).
+
+### Hold F
+`clock.fast` is set by input while F is held (a day in about 20 s); `clock.lapsing` is true while fast-forwarding or time-lapsing, so UI/audio treat both alike.

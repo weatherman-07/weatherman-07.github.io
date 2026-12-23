@@ -2,6 +2,7 @@
 // compass to the nearest unvisited writeup, mini-map host, sound/menu buttons and the speed-line overlay.
 import { h, clamp, damp, pad, ICON } from "./ui-kit.js";
 import { createMinimap } from "./ui-map.js";
+import { createClockWidget } from "./ui-clock.js";
 
 const TAU = Math.PI * 2, DEG = 180 / Math.PI;
 const wrap = (a) => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
@@ -57,6 +58,7 @@ export function createHud(ctx, host) {
   const chips = {}; for (const c of speedo.querySelectorAll("[data-chip]")) chips[c.dataset.chip] = c;
   const mapBtn = $(".g-map"), map = createMinimap(ctx, host, mapBtn.querySelector("canvas"));
   const fx = root.querySelector(".g-speedfx");
+  const clockW = createClockWidget(ctx, host); $(".g-tr").appendChild(clockW.el);       // time of day + weather plate under the map
 
   // ---- state
   let needleV = 0, needleA = 0, shown = 0, boostShown = 1, lastDigits = "", lastBoostPct = -1, lastFill = -1;
@@ -131,6 +133,7 @@ export function createHud(ctx, host) {
     toggleMap() { const m = map.toggle(); host.toast(m === "world" ? "map: whole island" : "map: nearby", 1600, "toggle"); map.update(0, performance.now() / 1000, goal, true); },
     refreshMute, pickGoal,
     update(dt, t) {
+      clockW.update(dt);
       const s = ctx.vehicle && ctx.vehicle.state; if (!s) return;
       const inp = ctx.input && ctx.input.state;
       // ---- needle: damped spring with a touch of overshoot
@@ -181,6 +184,6 @@ export function createHud(ctx, host) {
       map.update(dt, performance.now() / 1000, compassOn ? goal : null);
     },
     onZone() { slow = 1; },
-    dispose() { map.dispose(); el.remove(); },
+    dispose() { clockW.dispose(); map.dispose(); el.remove(); },
   };
 }

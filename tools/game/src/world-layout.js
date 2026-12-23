@@ -5,8 +5,10 @@ import { sstep, faceYaw } from "./world-util.js";
 const facePlus = (fx, fz, tx, tz) => Math.atan2(tx - fx, tz - fz);
 
 export const WL = 0;
-export const GRID = { N: 256, cell: 1.25, half: 160 };
-export const BOUNDS = 148;
+// ---- WORLD EXTENTS (the one place): terrain grid and playable radius. Rim, far hills, jungle and ring collider all derive from these. ----
+const GN = 256, GCELL = 1.25;
+export const GRID = { N: GN, cell: GCELL, half: GN * GCELL / 2 };      // terrain grid: N cells of `cell` metres, centred on the origin (collider, mesh, depth/flow textures follow)
+export const BOUNDS = 148;                                            // playable radius (invisible ring collider, minimap, props)
 
 // river centre line z(x) and half width. The river is born at the west waterfall (x < xEnd is a separate channel) and leaves east.
 export const RIVER = { z0: 33, a1: 7, k1: 0.026, a2: 2.4, k2: 0.07, ph2: 1.0, xEnd: -110 };
@@ -42,13 +44,30 @@ L.roadShrine.yaw = facePlus(L.roadShrine.x, L.roadShrine.z, 66, 68);
 const caveBack = [-Math.sin(L.cave.yaw), -Math.cos(L.cave.yaw)];
 export const CAVE_CENTRE = { x: L.cave.x + caveBack[0] * 7, z: L.cave.z + caveBack[1] * 7 };
 
+// ---- Ramlila maidan: a flat rounded-rectangle field straddling the main avenue (data-driven: everything below derives from ARENA) ----
+// axis = unit vector from Ravana's plinth to Ram's (car-forward convention: forward = (-sin yaw, -cos yaw)); half length along the axis, half width across.
+export const ARENA = { x: 0, z: -9, yaw: -Math.PI / 2, halfL: 60, halfW: 25, corner: 9, floor: 2.4, plinthOff: 30, plinthW: 16, plinthD: 12, plinthH: 3.0, steps: 5 };
+const arenaAxis = [-Math.sin(ARENA.yaw), -Math.cos(ARENA.yaw)];
+export const ARENA_AXIS = { ax: arenaAxis[0], az: arenaAxis[1], px: -arenaAxis[1], pz: arenaAxis[0] };     // axis and its perpendicular (the plinths' width direction)
+export const ARENA_ROT = Math.atan2(Math.cos(ARENA.yaw), -Math.sin(ARENA.yaw));                              // rect rotation for the terrain sdf (local +x = axis)
+export const arenaAt = (u, v) => ({ x: ARENA.x + ARENA_AXIS.ax * u + ARENA_AXIS.px * v, z: ARENA.z + ARENA_AXIS.az * u + ARENA_AXIS.pz * v });  // arena frame -> world
+export const plinthTop = ARENA.floor + ARENA.plinthH;
+// openings in the perimeter wall (arena frame): the avenue crosses both long sides, the west and east roads leave through the ends
+export const ARENA_GATES = [{ u: 0, v: -ARENA.halfW, w: 9.5 }, { u: 0, v: ARENA.halfW, w: 9.5 }, { u: -ARENA.halfL, v: 1.5, w: 7.5 }, { u: ARENA.halfL, v: -4.6, w: 7.5 }];
+export const ARENA_API = () => {
+  const r = arenaAt(-ARENA.plinthOff, 0), m = arenaAt(ARENA.plinthOff, 0);
+  return { x: ARENA.x, z: ARENA.z, yaw: ARENA.yaw, radius: ARENA.halfL, halfLength: ARENA.halfL, halfWidth: ARENA.halfW, shape: "rounded-rect", floor: ARENA.floor, plinthTop,
+    ravana: { x: r.x, z: r.z, yaw: ARENA.yaw }, ram: { x: m.x, z: m.z, yaw: ARENA.yaw + Math.PI }, plinth: { width: ARENA.plinthW, depth: ARENA.plinthD, height: ARENA.plinthH },
+    gates: ARENA_GATES.map((g) => Object.assign(arenaAt(g.u, g.v), { width: g.w * 2 })) };
+};
+
 // ---- hill road: a stepped spiral (landings joined by short ramps) climbing the knoll anticlockwise from the east road ----
 const HC = L.hill, spiral = [[63, 22, 3.9], [40, 21, 3.9], [5, 19.5, 5.7], [-15, 18.8, 5.7], [-50, 17.2, 7.5], [-70, 16.6, 7.5], [-105, 14.8, 9.3], [-125, 14.2, 9.3], [-160, 11.5, 11.0], [-180, 9.6, 11.0]];
 const hillPts = spiral.map(([a, r, h]) => { const t = a * Math.PI / 180; return [HC.x + Math.cos(t) * r, HC.z + Math.sin(t) * r, h]; });
 
 // ---- roads: [x, z, (pinned height)]; kind stone|dirt; w width; profile "pins" = piecewise-linear between pins (stepped roads) ----
 export const ROADS = [
-  { id: "avenue", kind: "stone", w: 9, pts: [[0, 122], [0, 100], [0, 80], [0, 62], [0, 56, 2.45], [0, 24, 2.45], [0, 12], [0, -8], [0, -36, 3.4], [0, -60, 3.4]] },
+  { id: "avenue", kind: "stone", w: 9, pts: [[0, 122], [0, 100], [0, 80], [0, 62], [0, 56, 2.45], [0, 24, 2.45], [0, 12], [0, -8], [0, -30, ARENA.floor], [0, -44, 3.4], [0, -60, 3.4]] },
   { id: "avenueN", kind: "stone", w: 9, profile: "pins", pts: [[0, -102, 3.4], [0, -109, 3.4], [0, -118, 5.0]] },
   { id: "bypassW", kind: "stone", w: 7, pts: [[0, -58, 3.4], [-8, -60], [-10.5, -66], [-16, -73], [-20, -84], [-17, -98], [-8, -103], [0, -104, 3.4]] },
   { id: "bypassE", kind: "stone", w: 7, pts: [[0, -58, 3.4], [8, -60], [10.5, -66], [16, -73], [20, -84], [17, -98], [8, -103], [0, -104, 3.4]] },
@@ -71,7 +90,7 @@ export const PLATEAUS = [
   { x: 0, z: 10, r: 15, h: 2.3, blend: 9, pave: 1 },                                          // plaza
   { x: 0, z: -95, rx: 63, rz: 51, h: 3.4, blend: 9, pave: 2 },                                // temple compound
   { x: 0, z: -130, rx: 15, rz: 12, h: 5.0, blend: 2.2, pave: 2 },                             // shikhara platform
-  { x: -88, z: -22, r: 36, h: 5.0, blend: 15 },                                               // stepwell terrace
+  { x: -88, z: -22, r: 30, h: 5.0, blend: 12 },                                               // stepwell terrace
   { x: CAVE_CENTRE.x, z: CAVE_CENTRE.z, r: 18, h: 3.2, blend: 8, pave: 2 },                   // cave shelf
   { x: -80, z: -50, r: 11, h: 3.2, blend: 8, pave: 1 },                                       // watchtower
   { x: 90, z: -74, r: 9, h: 11, blend: 12, pave: 2 },                                         // hill shrine knoll
@@ -82,6 +101,10 @@ export const PLATEAUS = [
   { x: -84, z: 52, r: 10, h: 2.6, blend: 6 },                                                 // rope bridge south landing
   { x: -84, z: 14, r: 9, h: 2.9, blend: 6 },                                                  // rope bridge north landing
   { x: -106, z: 9, r: 15, h: 5.0, blend: 7, pave: 2 },                                        // hoysala temple terrace
+  // Ramlila maidan: packed-earth field (rounded rectangle, rotated to the arena axis) with a paved apron round each plinth
+  { x: ARENA.x, z: ARENA.z, rx: ARENA.halfL, rz: ARENA.halfW, rot: ARENA_ROT, corner: ARENA.corner, h: ARENA.floor, blend: 9, mud: 0.85 },
+  { x: arenaAt(-ARENA.plinthOff, 0).x, z: arenaAt(-ARENA.plinthOff, 0).z, rx: ARENA.plinthD / 2 + 9, rz: ARENA.plinthW / 2 + 6, rot: ARENA_ROT, corner: 3, h: ARENA.floor, blend: 1.5, pave: 2 },
+  { x: arenaAt(ARENA.plinthOff, 0).x, z: arenaAt(ARENA.plinthOff, 0).z, rx: ARENA.plinthD / 2 + 9, rz: ARENA.plinthW / 2 + 6, rot: ARENA_ROT, corner: 3, h: ARENA.floor, blend: 1.5, pave: 2 },
 ];
 // cliff walls rising behind a facade: local frame (x,z,yaw); starts `from` metres behind, rises `h` over `len`, half width w/2
 export const CLIFFS = [{ x: L.cave.x, z: L.cave.z, yaw: L.cave.yaw, y: 3.2, h: 38, w: 70, from: 21, len: 14 }];

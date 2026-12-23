@@ -45,6 +45,7 @@ export function createKit(ctx) {
     uni.uTime.value = t % 3600;
     const f = ctx.scene.fog; uni.uFog.value = f ? (f.density != null ? f.density : 1.6 / Math.max(f.far || 100, 1)) : 0;
     const v = ctx.vehicle && ctx.vehicle.state; if (v) uni.uCar.value.copy(v.position);
+    if (ctx.clock && typeof ctx.clock.lampLevel === "number") mats.glow.color.setScalar(0.3 + 0.7 * ctx.clock.lampLevel);
   };
 
   // ---------- roads: real drivePaths if the world has them, else a virtual tour spawn -> zones ----------
@@ -147,7 +148,7 @@ export function createKit(ctx) {
     if (Math.hypot(x, z) > BR - r - 7) return false;
     const sp = world.spawn; if (!o.allowSpawn && sp && Math.hypot(x - sp.x, z - sp.z) < r + 8) return false;
     const kk = o.keepK == null ? 1 : o.keepK;
-    for (const k of world.keepOut || []) if (Math.hypot(x - k.x, z - k.z) < k.r * kk + r + 0.8) return false;
+    for (const k of world.keepOut || []) { if (o.keepSkip && o.keepSkip(k)) continue; if (Math.hypot(x - k.x, z - k.z) < k.r * kk + r + 0.8) return false; }
     if (!o.inZone) for (const zn of ctx.zones) if (Math.hypot(x - zn.x, z - zn.z) < zn.radius + r + 3) return false;
     for (const c of occ) if (Math.hypot(x - c.x, z - c.z) < c.r + r) return false;
     const y = H(x, z); if (inWater(x, z, y)) return false;

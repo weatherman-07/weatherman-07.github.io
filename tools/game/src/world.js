@@ -2,7 +2,7 @@
 // Builders live in world-*.js; this file wires them together and exposes the contract API (see CONTRACT.md "world (B)").
 import * as THREE from "three";
 import { createShared, makeStructMaterial, goldMaterial, samplePath, TAU } from "./world-util.js";
-import { WL, BOUNDS, L, ROADS, ZONES } from "./world-layout.js";
+import { WL, BOUNDS, L, ROADS, ZONES, ARENA, ARENA_API, arenaAt } from "./world-layout.js";
 import { buildTerrainData, makeSampler, buildTerrainGeometry, makeTerrainMaterial, makeDepthTexture, makeFlowTexture, chunkTerrain } from "./world-terrain.js";
 import { createWater } from "./world-water.js";
 import { buildGopuram, buildCompoundWalls } from "./world-gopuram.js";
@@ -12,6 +12,7 @@ import { buildStepwell, buildCave, buildWatchtower, buildColonnade } from "./wor
 import { buildStoneBridge, buildRopeBridge, buildGhat, buildBanyanRuins, buildRoadside, buildStrings } from "./world-props.js";
 import { buildHoysala, buildRoadShrine, roadShrineTree, buildLotusPavilion, buildHillShrine } from "./world-shrines.js";
 import { buildFalls } from "./world-falls.js";
+import { buildArena, arenaWalkPaths } from "./world-arena.js";
 import { buildFoliage, buildBanyan } from "./world-foliage.js";
 import { buildFlowers } from "./world-flowers.js";
 import { buildFar } from "./world-far.js";
@@ -53,6 +54,9 @@ export async function createWorld(ctx) {
   const env = { ctx, THREE, RAPIER, sh, group, H, S, data, depthTex, flowTex, level, lamp, noise: data.noise, keepOut, colliders, disposers, updaters, mats: {}, prog, tick };
   env.mats.struct = makeStructMaterial(sh); env.mats.gold = goldMaterial(); disposers.push(() => { env.mats.struct.dispose(); env.mats.gold.dispose(); });
   const water = createWater(env); disposers.push(() => water.dispose());
+  // the maidan is exported as soon as the terrain exists (the show module reads ctx.world.arena); keep-out circles cover the field so props stay off it
+  const arena = ARENA_API();
+  for (let u = -ARENA.halfL + 12; u <= ARENA.halfL - 11; u += 24) for (let v = -ARENA.halfW + 8; v <= ARENA.halfW - 7; v += 17) { const p = arenaAt(u, v); keepOut.push({ x: p.x, z: p.z, r: 16 }); }
 
   // ---------- builders ----------
   prog(0.3, "carving the gopuram");
@@ -68,6 +72,8 @@ export async function createWorld(ctx) {
   buildHoysala(env); buildRoadShrine(env); buildLotusPavilion(env); buildHillShrine(env); lap("shrines"); await tick();
   prog(0.43, "letting the waterfalls loose");
   const falls = buildFalls(env); lap("falls"); await tick();
+  prog(0.45, "raising the Ramlila maidan");
+  buildArena(env); lap("arena"); await tick();
   prog(0.46, "growing the jungle");
   const fol = buildFoliage(env); lap("foliage"); buildBanyan(env, fol); roadShrineTree(env, fol); lap("banyan"); await tick();
   prog(0.5, "scattering flowers");
@@ -86,15 +92,21 @@ export async function createWorld(ctx) {
     { points: [{ x: sw.x - sq, z: sw.z - sq }, { x: sw.x + sq, z: sw.z - sq }, { x: sw.x + sq, z: sw.z + sq }, { x: sw.x - sq, z: sw.z + sq }, { x: sw.x - sq, z: sw.z - sq }], width: 2.6 },
     { points: pts([[44, 62], [44, 84], [58, 79]]), width: 3 }, { points: pts([[-84, 52], [-84, 40], [-84, 22]]), width: 3.4 },
   );
+  walkPaths.push(...arenaWalkPaths());
   const zoneSlots = ZONES.map((z) => ({ x: z.x, z: z.z, yaw: z.yaw, radius: z.radius, name: z.name }));
   prog(0.52, "lighting the lamps");
   if (DEV) { let tris = 0, meshes = 0; group.traverse((o) => { if (o.isMesh) { meshes++; const g = o.geometry, n = g.index ? g.index.count / 3 : g.attributes.position.count / 3; tris += n * (o.isInstancedMesh ? o.count : 1); } }); console.info("[world] meshes " + meshes + ", triangles " + Math.round(tris) + ", lamps " + lampHandles.length + ", colliders " + colliders.length); }
   lap("done");
   const api = {
-    heightAt: H, waterLevel: WL, spawn: { x: L.spawn.x, z: L.spawn.z, yaw: L.spawn.yaw }, zoneSlots, keepOut, drivePaths, walkPaths,
+    heightAt: H, waterLevel: WL, arena, spawn: { x: L.spawn.x, z: L.spawn.z, yaw: L.spawn.yaw }, zoneSlots, keepOut, drivePaths, walkPaths,
     waterfalls: falls.waterfalls, bounds: { radius: BOUNDS },
     slopeAt: S.slopeAt, roadEdge: S.roadEdge, group,
-    update(dt, t) { sh.U.uTime.value = t; sh.U.uWet.value = 1 - 0.4 * (ctx.atmosphere && ctx.atmosphere.state ? ctx.atmosphere.state.clearing || 0 : 0); for (let i = 0; i < updaters.length; i++) updaters[i](dt, t); },
+    update(dt, t) {
+      const ck = ctx.clock; sh.U.uTime.value = t;
+      if (ck) { sh.U.uDay.value = ck.daylight; sh.U.uLamp.value = ck.lampLevel; sh.U.uWet.value = 0.3 + 0.7 * ck.rain; }
+      else sh.U.uWet.value = 1 - 0.4 * (ctx.atmosphere && ctx.atmosphere.state ? ctx.atmosphere.state.clearing || 0 : 0);
+      for (let i = 0; i < updaters.length; i++) updaters[i](dt, t);
+    },
     dispose() {
       for (const h of lampHandles) { try { h.dispose(); } catch (e) { /* gone */ } }
       for (const c of colliders) { try { ctx.physics.world.removeCollider(c, false); } catch (e) { /* world already freed */ } }

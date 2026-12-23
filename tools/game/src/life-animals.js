@@ -126,8 +126,8 @@ function thinkCow(a, env, dt) {
       bodyDrive(a, env, dt, 0, 0, 3);
       if (a.lieAmt > 0.2) break;
       if (a.st <= 0) {
-        const r = env.rng.f();
-        if (r < 0.42) { a.state = "graze"; a.st = 5 + env.rng.f() * 10; } else if (r < 0.62) { if (pickTarget(a, env, 3, 12, { x: a.x0, z: a.z0 })) { a.state = "walk"; a.st = 14; } else a.st = 3; } else if (r < 0.8 && def.canRest) { a.state = "rest"; a.st = 25 + env.rng.f() * 50; } else { a.state = "stand"; a.st = 4 + env.rng.f() * 6; }
+        const r = env.rng.f(), nk = env.night, pg = 0.42 - 0.26 * nk, pw = pg + 0.2 - 0.13 * nk, pr = pw + 0.18 + 0.5 * nk;   // cows lie down more at night
+        if (r < pg) { a.state = "graze"; a.st = 5 + env.rng.f() * 10; } else if (r < pw) { if (pickTarget(a, env, 3, 12, { x: a.x0, z: a.z0 })) { a.state = "walk"; a.st = 14; } else a.st = 3; } else if (r < pr && def.canRest) { a.state = "rest"; a.st = 25 + env.rng.f() * 50; } else { a.state = "stand"; a.st = 4 + env.rng.f() * 6; }
       }
       if (a.talk <= 0) { a.talk = 16 + env.rng.f() * 25; if (a.dCar < 28) { env.sound("cow", a); if (env.rng.chance(0.3)) env.sayKey(a, "wave", "say"); } }
       break;
@@ -243,7 +243,7 @@ function thinkDog(a, env, dt) {
       if (!a.hasTarget) a.hasTarget = pickTarget(a, env, 2, 9, { x: a.x0, z: a.z0 });
       const r = a.hasTarget ? wanderStep(a, env, dt, def.speed, 6) : 1;
       a.sp = damp(a.sp, r ? 0 : def.speed, 4, dt);
-      if (r) { a.hasTarget = false; a.sniff = 1; if (env.rng.chance(0.4)) { a.state = "rest"; a.st = 14 + env.rng.f() * 30; } else { a.sp = 0; } }
+      if (r) { a.hasTarget = false; a.sniff = 1; if (env.rng.chance(0.35 + 0.45 * env.night)) { a.state = "rest"; a.st = 14 + env.rng.f() * 30; } else { a.sp = 0; } }
       if (a.st <= 0) { a.state = "rest"; a.st = 14 + env.rng.f() * 30; }
     }
   }
@@ -540,6 +540,9 @@ function animalEvent(a, env, name) {
   if (name === "honk") { if (a.dCar < 30) a.honkR = 1.2; return; }
   if (a.bump) return;
   if (name === "lightning") { if (k === "dog" && a.dCar < 50 && env.rng.chance(0.5)) { a.state = "bark"; a.st = 2.5; a.barkT = 0; } else if (k === "goat" && a.dCar < 40) a.flick = 1; return; }
+  const ar = env.arena;
+  if (name === "showStart") { if (ar && Math.hypot(a.x - ar.x, a.z - ar.z) < 200) { if (k === "peacock") { if (a.state !== "flee") { a.state = "display"; a.st = 8; a.displayCool = 16; } env.sound("peacock", a); } else if (k === "dog") { a.bark = 1; env.sound("dog", a); if (a.state === "rest") { a.state = "alert"; a.st = 1; } } else if (k === "monkey") { a.act = 4; a.actT = 4; env.sound("monkey", a); } } return; }
+  if (name === "burst") { if (ar && a.dCar < 90 && env.rng.chance(0.07)) { if (k === "dog") { a.bark = 1; a.hopV = 1.6; env.sound("dog", a); } else if (k === "goat") { a.hopV = 3; env.sound("goat", a); } else if (k === "monkey") { a.act = 4; a.actT = 2; env.sound("monkey", a); } else if (k === "cow") { a.flick = 1; env.sound("cow", a); } else if (k === "peacock") env.sound("peacock", a); } return; }
   if (name !== "zone" && name !== "cleared") return;
   const far = name === "cleared" ? 90 : 36; if (a.dCar > far) return;
   if (k === "dog") { a.bark = 1; a.wag = 1; a.hopV = 2.4; env.sound("dog", a); if (a.state === "rest") { a.state = "alert"; a.st = 1; } }

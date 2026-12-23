@@ -2,7 +2,10 @@
 // Phases: "loading" (setLoading) -> "title" (show(): card over the camera fly-by) -> "play" (HUD). The pause menu sets ctx.paused.
 // Parts live in ui-*.js (loading, title, hud, map, menu, card/finale); CSS is game.css, injected once and removed on dispose.
 // Public API (see CONTRACT.md): canvas, root, setLoading(p, text), show(), banner(text, ms), update(dt, t), dispose()
-// Additions: phase, toast(text, ms), announce(text), paused helpers via events (`game:start`, `game:pause {paused}`).
+// Additions: phase, toast(text, ms, group), announce(text); events `game:start`, `game:pause {paused}`.
+// Time and weather (ctx.clock): HUD clock plate (ui-clock.js), "time and weather" menu view (ui-timeview.js), T / G shortcuts (input:time,
+// input:weather), a brush banner on `clock:phase` (rate limited, never in title / finale / sunrise race / menus), and a live preview behind the
+// paused time view (clock.update with time held still + atmosphere.update, only while that view is open and after a change).
 import css from "./game.css";
 import { h, clamp, ICON } from "./ui-kit.js";
 import { createLoading } from "./ui-loading.js";
@@ -30,7 +33,7 @@ export function createUI(ctx) {
   const root = h("div", "game" + (ctx.calm ? " calm" : ""));
   root.tabIndex = -1;
   root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Rain World, a small 3D driving game");
-  root.dataset.phase = phase; root.dataset.dev = device; root.dataset.q = (ctx.quality && ctx.quality.level) || "high";
+  root.dataset.phase = phase; root.dataset.dev = device; root.dataset.q = (ctx.quality && ctx.quality.level) || "high"; root.dataset.day = ctx.clock && ctx.clock.daylight > 0.6 ? "1" : "0";
   root.innerHTML =
     '<canvas class="g-canvas" role="img" aria-label="3D view of a rain-soaked temple city with a yellow auto-rickshaw"></canvas>' +
     '<div class="g-fx" aria-hidden="true"><i class="g-speedfx"></i><i class="g-flash"></i><i class="g-blink"></i></div>' +
@@ -83,6 +86,7 @@ export function createUI(ctx) {
   // ------------------------------------------------------------------ state + actions
   const stats = { dist: 0, top: 0 };
   let titleReadyAt = Infinity, finaleT = 0;
+  let lastManual = -1e9, lastPhaseBanner = -1e9, celebrateUntil = 0, previewOn = false, tIdx = -1, dayFlag = false, dayAcc = 1;
   const setPhase = (p) => { phase = p; root.dataset.phase = p; };
   const isMuted = () => !!(ctx.audio && ctx.audio.muted);
   const setMuted = (v, quiet) => {
@@ -97,14 +101,14 @@ export function createUI(ctx) {
     try { localStorage.setItem("weather-quality", level); } catch (e) {}
     menu.refresh(); toast("graphics: " + level, 1600, "toggle");
   };
-  function openMenu() {
+  function openMenu(v) {
     if (phase !== "play" || ctx.paused) return;
-    ctx.paused = true; root.classList.add("paused"); menu.open();
+    ctx.paused = true; root.classList.add("paused"); previewOn = false; menu.open(v);
     ctx.events.emit("game:pause", { paused: true }); announce("paused");
   }
   function closeMenu() {
     if (!ctx.paused) return;
-    ctx.paused = false; root.classList.remove("paused"); menu.close();
+    ctx.paused = false; root.classList.remove("paused"); previewOn = false; menu.close();
     ctx.events.emit("game:pause", { paused: false });
     try { root.focus({ preventScroll: true }); } catch (e) {}
   }
@@ -124,6 +128,7 @@ export function createUI(ctx) {
   const actions = {
     exit: () => ctx.events.emit("exit"),
     start, menu: () => (ctx.paused ? closeMenu() : openMenu()), resume: closeMenu,
+    time: () => { if (phase !== "play" || !ctx.clock) return; if (ctx.paused) menu.show("time"); else openMenu("time"); },
     mute: () => setMuted(!isMuted()),
     compass: () => hud.toggleCompass(), map: () => hud.toggleMap(),
     quality: setQuality,
@@ -161,10 +166,34 @@ export function createUI(ctx) {
     if (d.first && !ctx.calm) { flashEl.classList.remove("go"); void flashEl.offsetWidth; flashEl.classList.add("go"); }
   });
   sub("cleared", () => {
-    clearTimeout(finaleT);
+    celebrateUntil = performance.now() + 16000; clearTimeout(finaleT);
     finaleT = later(() => { if (phase === "play") cards.finale({ time: ctx.time, dist: stats.dist, top: stats.top }); }, 3400);
   });
   sub("progress:reset", () => { cards.reset(); hud.onZone(); });
+  // ---- time of day and weather (ctx.clock)
+  const locked = () => !ctx.clock || phase !== "play" || (ctx.clock.lapsing && (cards.finaleOpen || performance.now() < celebrateUntil));   // the finale's sunrise race is not interrupted
+  sub("clock:set", () => { lastManual = performance.now(); if (ctx.paused && menu.isOpen && menu.view === "time") previewOn = true; menu.refresh(); });
+  sub("clock:weather", () => { if (ctx.paused && menu.isOpen && menu.view === "time") previewOn = true; });
+  sub("clock:phase", (d) => {
+    const c = ctx.clock, now = performance.now();
+    if (!d || !c || phase !== "play" || ctx.paused || c.lapsing || cards.finaleOpen || now < celebrateUntil) return;     // not in the intro / title, a menu, the sunrise race or the finale
+    if (now - lastManual < 3500 || now - lastPhaseBanner < 20000) return;                                                  // not right after a manual change, at most one per 20 s
+    lastPhaseBanner = now; banner(String(d.label || d.phase).toLowerCase(), 2600);
+  });
+  sub("input:time", () => {
+    if (locked()) return;
+    const c = ctx.clock, P = c.PRESETS, cur = c.lapsing && tIdx >= 0 ? tIdx : Math.max(0, P.findIndex((p) => p.id === c.phase));
+    tIdx = (cur + 1) % P.length; const p = P[tIdx]; lastManual = performance.now();
+    c.setPreset(p.id, ctx.paused ? 0 : 1.8);                                                 // a short time-lapse while playing, instant behind the menu
+    toast("time: " + p.label.toLowerCase(), 1800, "clock"); announce("time: " + p.label);
+  });
+  sub("input:weather", () => {
+    if (locked()) return;
+    const c = ctx.clock, order = ["auto"].concat(c.WEATHERS.map((w) => w.id)), next = order[(Math.max(0, order.indexOf(c.weatherMode)) + 1) % order.length];
+    lastManual = performance.now(); c.setWeather(next);
+    const w = c.WEATHERS.find((x) => x.id === next), txt = "weather: " + (next === "auto" ? "auto" : w ? w.label.toLowerCase() : next);
+    toast(txt, 1800, "clock"); announce(txt);
+  });
   on(document, "visibilitychange", () => { if (document.hidden && phase === "play") openMenu(); });
   // Tab stays inside the game (the menu while it is open); arrow keys move around in the menu
   on(window, "keydown", (e) => {
@@ -179,7 +208,7 @@ export function createUI(ctx) {
       list[e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : (i < 0 || i === list.length - 1 ? 0 : i + 1)].focus({ preventScroll: true });
     } else if (menu.isOpen) {
       const d = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" }[e.key];
-      if (d) menu.nav(d);
+      if (d) menu.nav(d); else if (menu.key(e)) e.preventDefault();
     }
   }, true);
 
@@ -201,6 +230,16 @@ export function createUI(ctx) {
     update(dt, t) {
       if (!alive || phase === "loading") return;
       try {                                                   // inline try/catch: no closure allocated per frame
+        const c = ctx.clock;
+        if (c && (dayAcc += dt) > 0.4) { dayAcc = 0; const dn = dayFlag ? c.daylight > 0.45 : c.daylight > 0.6; if (dn !== dayFlag) { dayFlag = dn; root.dataset.day = dn ? "1" : "0"; } }   // CSS: brighter-scene tweaks
+        if (ctx.paused && menu.isOpen) {
+          menu.update();
+          if (previewOn && c && menu.view === "time") {         // behind the time menu the world stays frozen but the new look is shown live
+            const m = c.mode; c.mode = "fixed";                  // time holds still, weather eases, lapses finish
+            try { c.update(dt); } finally { c.mode = m; }
+            if (ctx.atmosphere && ctx.atmosphere.update) ctx.atmosphere.update(dt, ctx.time);
+          }
+        }
         hud.update(dt, t);
         if (phase === "play") {
           cards.update(dt);

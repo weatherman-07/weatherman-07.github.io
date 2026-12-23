@@ -196,7 +196,7 @@ export function spawnBig(env) {
     const mpal = humanPalette(rng, { outfit: "kurta", bottom: 0xf1ecdc, cloth: 0xefe9d6 }); mpal.turban = 0xc2271a; mpal.top = 0xffa534;
     const mah = pseudoHuman(env, buildHuman({ seated: true, outfit: "kurta", hair: "short", stache: true, hat: "turban", hold: "none" }), mpal, {});
     Object.assign(a, { j: spec.names, sm: new Float32Array(spec.restRot), t0: rng.f() * 20, lieAmt: 0, wob: 0, shove: 0, trumpet: 0, trumpetT: 0, exc: 0, swing: 0, swingT: 4, greetCool: 6, honkR: 0, mahout: mah, stars: false, spd: 1 });
-    a.think = DEF.think; a.render = DEF.render; a.onEvent = (ag, e, name) => { if (name === "honk" && ag.dCar < 32) ag.honkR = 1.2; }; a.onHide = bodyOff; a.extra = [mah.pup]; a.hy = 1.2;
+    a.think = DEF.think; a.render = DEF.render; a.onEvent = (ag, e, name) => { if (name === "honk" && ag.dCar < 32) ag.honkR = 1.2; else if (name === "showStart" && e.arena && Math.hypot(ag.x - e.arena.x, ag.z - e.arena.z) < 220) { ag.trumpetT = 2.4; e.sound("elephant", ag, true); } else if (name === "burst" && ag.dCar < 80 && e.rng.chance(0.06)) { ag.trumpetT = 1.4; e.sound("elephant", ag); } }; a.onHide = bodyOff; a.extra = [mah.pup]; a.hy = 1.2;
     const bdesc = R.RigidBodyDesc.dynamic().setTranslation(a.x, a.y + 1.25 + 0.05, a.z).lockRotations().setLinearDamping(4.5).setCanSleep(true);
     const cdesc = R.ColliderDesc.cuboid(0.95, 1.2, 1.75).setDensity(120).setFriction(0.5).setRestitution(0.03);
     const rb = env.addBody(bdesc, cdesc, "elephant"); a.body = rb.body; a.collider = rb.collider; a.hy = 1.2; a.bodyOn = true; a.mass = rb.body.mass(); a.lastYaw = 1e9; a.safeX = a.x; a.safeZ = a.z; a.safeT = 0;

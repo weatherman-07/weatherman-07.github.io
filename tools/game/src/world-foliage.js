@@ -2,7 +2,7 @@
 // Everything is InstancedMesh with baked vertex-colour gradients + per-instance tint and a shader wind sway. Trunks get Rapier colliders.
 import * as THREE from "three";
 import { Mesher, finish, createNoise, mulberry32, sstep, lerp, clamp, TAU } from "./world-util.js";
-import { L, ZONES, WL } from "./world-layout.js";
+import { L, ZONES, WL, BOUNDS, GRID } from "./world-layout.js";
 
 const hexC = (h) => new THREE.Color(h);
 
@@ -10,7 +10,7 @@ export function makeFoliageMaterial(sh, o = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: o.rough || 0.62, metalness: 0, side: o.side || THREE.FrontSide, envMapIntensity: 0.7 });
   const sway = o.sway == null ? 1 : o.sway;
   m.onBeforeCompile = (s) => {
-    s.uniforms.uTime = sh.U.uTime; s.uniforms.uSway = { value: sway };
+    s.uniforms.uTime = sh.U.uTime; s.uniforms.uDay = sh.U.uDay; s.uniforms.uSway = { value: sway };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime, uSway;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
       #ifdef USE_INSTANCING
@@ -22,8 +22,8 @@ export function makeFoliageMaterial(sh, o = {}) {
       float amp_ = uSway * hh_ * ${o.amp || "0.035"};
       transformed.x += sin(uTime * 1.25 + ph_ + position.y * 0.4) * amp_ + sin(uTime * 2.9 + ph_ * 2.0) * amp_ * 0.35;
       transformed.z += cos(uTime * 1.05 + ph_ * 1.3 + position.y * 0.3) * amp_ * 0.8;`);
-    s.fragmentShader = s.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-      totalEmissiveRadiance += diffuseColor.rgb * ${o.lift || "0.05"};`);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uDay;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      totalEmissiveRadiance += diffuseColor.rgb * ${o.lift || "0.05"} * (1.0 - 0.75 * uDay);`);
   };
   m.customProgramCacheKey = () => "wfoliage" + (o.key || "");
   return m;
@@ -143,7 +143,7 @@ export function buildFoliage(env) {
   const colTree = (x, y, z, r, h, kind = "wood") => { env.colliders.push(ctx.physics.addStatic(ctx.RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z), kind)); };
   const corridor = (x, z) => Math.abs(x) < 13 && z > -44 && z < 125;
   const free = (x, z, r, o = {}) => {
-    const Rr = Math.hypot(x, z); if (Rr > (o.maxR || 126)) return false;
+    const Rr = Math.hypot(x, z); if (Rr > (o.maxR || BOUNDS * 0.85)) return false;
     if (corridor(x, z) && !o.corr) return false;
     const y = H(x, z); if (y < (o.minY == null ? 0.9 : o.minY)) return false;
     if (S.slopeAt(x, z) > (o.slope == null ? 0.42 : o.slope)) return false;
@@ -156,7 +156,7 @@ export function buildFoliage(env) {
   const spots = (n, r, o = {}) => {
     const out = []; let tries = 0;
     while (out.length < n && tries++ < n * 40) {
-      const a = rnd() * TAU, d = Math.sqrt(rnd()) * (o.maxR || 126), x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const a = rnd() * TAU, d = Math.sqrt(rnd()) * (o.maxR || BOUNDS * 0.85), x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (o.density && noise.fbm(x * o.density, z * o.density, 2) < (o.thr == null ? -0.05 : o.thr)) continue;
       if (free(x, z, r, o)) out.push([x, z]);
     }
@@ -187,7 +187,7 @@ export function buildFoliage(env) {
   const rimN = Math.round(620 * Q);
   let placedRim = 0, tries = 0;
   while (placedRim < rimN && tries++ < rimN * 10) {
-    const a = rnd() * TAU, d = R(100, 160), x = Math.cos(a) * d, z = Math.sin(a) * d; if (Math.abs(x) > 158 || Math.abs(z) > 158) continue;
+    const a = rnd() * TAU, d = R(BOUNDS * 0.68, BOUNDS * 1.08), x = Math.cos(a) * d, z = Math.sin(a) * d; if (Math.abs(x) > GRID.half - 2 || Math.abs(z) > GRID.half - 2) continue;
     if (S.roadEdge(x, z) < 6) continue; const y = H(x, z); if (y < 2.5) continue;
     if (S.slopeAt(x, z) > 1.9) continue;
     if (d < 124) { let bad = false; for (const k of keepOut) if (Math.hypot(x - k.x, z - k.z) < k.r + 5) { bad = true; break; } if (bad) continue; if (corridor(x, z)) continue; }
@@ -199,7 +199,7 @@ export function buildFoliage(env) {
   // ---------- ferns + grass tufts ----------
   for (const [x, z] of spots(nFern, 0.6, { density: 0.05, thr: -0.2, slope: 0.6, road: 0.2, corr: true })) { const s = R(0.8, 1.7); add(ferns, x, H(x, z) - 0.05, z, s, s * R(0.8, 1.2), s, rnd() * TAU, [0xb0e090, 0xffffff, 0x98d080][(rnd() * 3) | 0]); }
   for (let k = 0, n = 0; n < nGrass && k < nGrass * 6; k++) {
-    const a = rnd() * TAU, d = Math.sqrt(rnd()) * 138, x = Math.cos(a) * d, z = Math.sin(a) * d, y = H(x, z);
+    const a = rnd() * TAU, d = Math.sqrt(rnd()) * BOUNDS * 0.93, x = Math.cos(a) * d, z = Math.sin(a) * d, y = H(x, z);
     if (y < 0.7 || S.slopeAt(x, z) > 0.7 || S.paveAt(x, z) > 0.1 || S.roadEdge(x, z) < 0.4) continue;
     let bad = false; for (const kk of keepOut) if (Math.hypot(x - kk.x, z - kk.z) < kk.r * 0.8) { bad = true; break; } if (bad) continue;
     const dense = noise.fbm(x * 0.05 + 4, z * 0.05, 2); if (dense < -0.25 && rnd() < 0.8) continue;

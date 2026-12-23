@@ -42,10 +42,10 @@ export function createSfx(env) {
   }
 
   // ---------------------------------------------------------------------------------------------- thunder
-  function thunder(d) {
+  function thunder(d, gate = 1) {   // gate (0..1): how meaningfully the clock's lightning is above 0 (the event still sets the timing)
     const now = ac.currentTime, dist = clamp(fin(d.distance) ? d.distance : 600, 40, 4000), inten = clamp(d.intensity == null ? 0.7 : d.intensity, 0.1, 1.2);
     const real = dist / 343, t = now + Math.min(5.5, real < 1.2 ? real : 1.2 + (real - 1.2) * 0.62) + 0.05;    // sound lags light, compressed so it never takes more than ~6 s
-    const near = 1 - sstep(80, 1600, dist), loud = THUNDER_GAIN * (0.3 + 0.7 * near) * (0.55 + 0.45 * Math.min(1, inten)) * (env.calm ? 0.7 : 1), far = 1 - near, D = 3 + 5.5 * far;
+    const near = 1 - sstep(80, 1600, dist), loud = THUNDER_GAIN * (0.3 + 0.7 * near) * (0.55 + 0.45 * Math.min(1, inten)) * (env.calm ? 0.7 : 1) * clamp(gate, 0, 1), far = 1 - near, D = 3 + 5.5 * far;
     // rolling envelope: a sharp first peak then a few overlapping swells that die away
     const N = 256, curve = new Float32Array(N), bumps = [{ c: 0.35 * far, a: 1, att: 0.05 + 0.5 * far, dec: 0.9 + 1.4 * far }];
     for (let k = 1, nb = 3 + ((Math.random() * 4) | 0); k < nb; k++) bumps.push({ c: rr(0.4, D * 0.7), a: rr(0.25, 0.8) * Math.exp(-k * 0.3), att: rr(0.12, 0.5), dec: rr(0.7, 1.9) });

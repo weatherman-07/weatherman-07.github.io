@@ -106,7 +106,8 @@ export function createLamps(ctx, S, maxLights) {
     const kk = 1 - Math.exp(-dt * 7);
     for (let i = 0; i < count; i++) {
       const L = lamps[i]; if (!L) continue;
-      const want = L.on ? L.target * brightness : 0;
+      // brightness is clock.lampLevel: lamps do not all switch at the same instant, each one has its own threshold (dusk lights up one by one)
+      const b = Math.min(1, Math.max(0, (brightness - L.phase * 0.45) / 0.55)), want = L.on ? L.target * b : 0;
       const prev = L.level * L.pop;
       L.level += (want - L.level) * kk;
       if (L.pop > 1) L.pop = Math.max(1, L.pop - dt * 2.2);

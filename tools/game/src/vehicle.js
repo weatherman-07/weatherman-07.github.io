@@ -138,9 +138,9 @@ export async function createVehicle(ctx) {
     }
     if (!PS) dyn.step(dt, inp);                                           // fallback when the physics module has no step hooks
     // follow the atmosphere: lamps on at night, off when the dawn arrives (unless the player toggled them)
-    const clearing = (ctx.atmosphere && ctx.atmosphere.state && ctx.atmosphere.state.clearing) || 0;
-    if (!manualLights) state.headlights = clearing < 0.75;
-    mf.night = clamp(1 - clearing * 0.9, 0.12, 1);
+    const dark = ctx.clock ? ctx.clock.lampLevel : 1;              // 1 at night, 0 in bright daylight (the world clock decides)
+    if (!manualLights) state.headlights = dark > 0.35;
+    mf.night = clamp(dark, 0.12, 1);
   }
 
   function sync(dt, t) {

@@ -56,7 +56,7 @@ export function createFx(ctx) {
         P.x[i] += P.vx[i] * dt; P.y[i] += P.vy[i] * dt; P.z[i] += P.vz[i] * dt;
         aPos.setXYZ(i, P.x[i], P.y[i], P.z[i]);
         aMisc.array[i * 2] = P.s0[i] + (P.s1[i] - P.s0[i]) * Math.sqrt(k);
-        aMisc.array[i * 2 + 1] = P.a0[i] * Math.min(1, k / 0.12) * Math.pow(1 - k, 1.4);
+        aMisc.array[i * 2 + 1] = P.a0[i] * Math.min(1, k / 0.12) * Math.pow(Math.max(0, 1 - k), 1.4);
       }
       aPos.needsUpdate = aCol.needsUpdate = aMisc.needsUpdate = true;
     },

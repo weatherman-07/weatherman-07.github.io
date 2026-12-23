@@ -51,17 +51,17 @@ function capsule(r, len, radial) {           // lathe capsule: 5 profile segment
   return new THREE.LatheGeometry(pts, radial);
 }
 const BUILD = {
-  sphLo: () => new THREE.SphereGeometry(0.5, 6, 4),                          // 36 tris: eyes, petals, stars (auto-picked for tiny parts)
+  sphLo: () => new THREE.SphereGeometry(0.5, 6, 3),                          // 24 tris: eyes, petals, stars (auto-picked for tiny parts)
   sph: () => new THREE.SphereGeometry(0.5, 8, 5),                            // 64 tris
-  sphHi: () => new THREE.SphereGeometry(0.5, 10, 7),                         // 120 tris: heads and big bodies (auto-picked)
-  pill: () => capsule(0.5, 0.8, 8),                                           // aspect 1 : 1.8 (80 tris)
+  sphHi: () => new THREE.SphereGeometry(0.5, 9, 6),                          // 90 tris: heads and big bodies (auto-picked)
+  pill: () => capsule(0.5, 0.8, 7),                                           // aspect 1 : 1.8 (70 tris)
   pillL: () => capsule(0.5, 2.2, 6),                                          // aspect 1 : 3.2 (60 tris)
   cyl: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1),
   frus: () => new THREE.CylinderGeometry(0.3, 0.5, 1, 8, 1),                 // wide at the bottom
   cone: () => new THREE.ConeGeometry(0.5, 1, 8, 1),
   box: () => new RoundedBoxGeometry(1, 1, 1, 1, 0.14),
   boxF: () => new THREE.BoxGeometry(1, 1, 1),                                // plain box for thin plates
-  tor: () => new THREE.TorusGeometry(0.38, 0.12, 4, 12).rotateX(Math.PI / 2),    // lies flat (axis +Y); size.y ~ 0.24 * size.x gives a round tube
+  tor: () => new THREE.TorusGeometry(0.38, 0.12, 4, 10).rotateX(Math.PI / 2),    // lies flat (axis +Y); size.y ~ 0.24 * size.x gives a round tube
   hemi: () => {                                                                // dome with a base disc, height == diameter when scaled by 1,1,1
     const d = new THREE.SphereGeometry(0.5, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2), c = new THREE.CircleGeometry(0.5, 8).rotateX(Math.PI / 2);
     return mergeGeometries([d, c]);
@@ -82,7 +82,7 @@ export function rig() {
     const j = typeof joint === "string" ? b.names[joint] : joint;
     if (j === undefined || !BUILD[shape]) throw new Error("rig: bad part " + shape + " on " + joint);
     const sz = size || [1, 1, 1], mx = Math.max(sz[0], sz[1], sz[2]), mn = Math.min(sz[0], sz[1], sz[2]);
-    if (shape === "sph") shape = mx < 0.115 ? "sphLo" : mx >= 0.3 ? "sphHi" : "sph";
+    if (shape === "sph") shape = mx < 0.09 ? "sphLo" : mx >= 0.3 ? "sphHi" : "sph";
     else if (shape === "box" && mn < 0.07 && pool !== "g") shape = "boxF";
     b.parts.push({ j, shape, pool, pos: pos || [0, 0, 0], size: size || [1, 1, 1], rot: rot || [0, 0, 0], color, tag }); return b.parts.length - 1;
   };

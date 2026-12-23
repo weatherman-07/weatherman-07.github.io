@@ -24,7 +24,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */`
-uniform float uTime, uClear, uFlash, uCover, uStar, uMoonVis, uSunVis, uDawnGlow;
+uniform float uTime, uClear, uFlash, uCover, uStar, uMoonVis, uSunVis, uDawnGlow, uStarDens, uMoonR, uCloudEdge, uHazeH, uRayAmt;
 uniform vec3 uZenith, uMid, uHorizon, uGround, uGlowCol, uMoonDir, uMoonCol, uSunDir, uSunCol, uCloudDark, uCloudLit, uFlashDir, uFlashCol;
 uniform vec2 uWind;
 varying vec3 vDir;
@@ -38,7 +38,7 @@ float cloudDensity(vec3 dir, float t) {
   float n2 = fbm(uv * 1.35 + vec2(5.2, 1.3) + w * 1.1 + n1 * 0.9);
   float n = mix(n1, n2, 0.55);
   float thr = 1.0 - uCover;
-  float d = smoothstep(thr - 0.10, thr + 0.24, n);
+  float d = smoothstep(thr - 0.10 * uCloudEdge, thr + 0.24 * uCloudEdge, n);
 #ifndef ENV_PASS
   // thin high cirrus layer drifting the other way
   float n3 = fbm(uv * 2.4 + vec2(-w.y, w.x) * 1.6 + 11.0);
@@ -51,7 +51,7 @@ void main() {
   vec3 dir = normalize(vDir);
   float h = dir.y, hh = max(h, 0.0);
   // base gradient: horizon -> mid -> zenith
-  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.2, hh));
+  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, uHazeH, hh));
   col = mix(col, uZenith, smoothstep(0.08, 0.75, hh));
   // warm glow hugging the horizon, strongest toward the sun / far lights
   vec2 az = normalize(dir.xz + 1e-5), saz = normalize(uSunDir.xz + 1e-5);
@@ -63,7 +63,7 @@ void main() {
   float md = dot(dir, uMoonDir), sd = dot(dir, uSunDir);
   float D = 0.0;
 #ifdef ENV_PASS
-  D = cloudDensity(dir, uTime) * 0.9;
+  D = uCover * 0.85 * smoothstep(0.0, 0.16, h);     // the IBL only needs the average cloud tint, not the pattern
 #else
   if (h > -0.02) D = cloudDensity(dir, uTime);
 #endif
@@ -74,7 +74,7 @@ void main() {
     vec3 p = dir * 90.0, id = floor(p), f = fract(p) - 0.5;
     float r = h31(id), r2 = h31(id + 7.7);
     vec3 off = (vec3(h31(id + 1.3), h31(id + 2.9), h31(id + 4.1)) - 0.5) * 0.55;
-    float s = (1.0 - smoothstep(0.0, 0.17 + 0.07 * r2, length(f - off))) * step(0.972, r);
+    float s = (1.0 - smoothstep(0.0, 0.17 + 0.07 * r2, length(f - off))) * step(1.0 - uStarDens, r);
     s *= 0.65 + 0.35 * sin(uTime * (2.0 + r2 * 4.0) + r * 60.0);
     vec3 sc = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.9, 0.7), r2);
     col += sc * s * (2.0 + 5.0 * r2) * uStar * smoothstep(0.0, 0.15, h) * (1.0 - D) * (1.0 - smoothstep(0.9, 0.995, md));
@@ -82,7 +82,7 @@ void main() {
 #endif
 
   // moon: shaded disc with maria + halo
-  float mr = 0.072, cm = cos(mr);
+  float mr = uMoonR, cm = cos(mr);
   if (uMoonVis > 0.01) {
     vec3 tx = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir)), ty = cross(uMoonDir, tx);
     vec2 mu = vec2(dot(dir, tx), dot(dir, ty)) / sin(mr);
@@ -104,7 +104,7 @@ void main() {
     col = mix(col, uSunCol * 8.0, disc * uSunVis * (1.0 - D * 0.85));
     float g = max(1.0 - sd, 0.0);
     float ang = atan(dot(dir, normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0)))), dot(dir, normalize(cross(cross(uSunDir, vec3(0.0, 1.0, 0.0)), uSunDir))));
-    float rays = 0.65 + 0.35 * sin(ang * 11.0 + vn(vec2(ang * 3.0, uTime * 0.05)) * 6.0);
+    float rays = mix(1.0, 0.65 + 0.35 * sin(ang * 11.0 + vn(vec2(ang * 3.0, uTime * 0.05)) * 6.0), uRayAmt);
     col += uSunCol * uSunVis * (exp(-g * 300.0) * 0.8 + exp(-g * 38.0) * 0.28 + exp(-g * 7.0) * 0.18 * rays) * (1.0 - D * 0.45);
   }
 
@@ -128,7 +128,7 @@ void main() {
 export function createSky(ctx) {
   const C = (h) => new THREE.Color(h), V3 = (x, y, z) => new THREE.Vector3(x, y, z);
   const U = {
-    uTime: { value: 0 }, uClear: { value: 0 }, uFlash: { value: 0 }, uCover: { value: 0.6 }, uStar: { value: 1 }, uMoonVis: { value: 1 }, uSunVis: { value: 0 }, uDawnGlow: { value: 0 },
+    uTime: { value: 0 }, uClear: { value: 0 }, uFlash: { value: 0 }, uCover: { value: 0.6 }, uStar: { value: 1 }, uMoonVis: { value: 1 }, uSunVis: { value: 0 }, uDawnGlow: { value: 0 }, uStarDens: { value: 0.03 }, uMoonR: { value: 0.072 }, uCloudEdge: { value: 1 }, uHazeH: { value: 0.2 }, uRayAmt: { value: 1 },
     uZenith: { value: C(0x0b1030) }, uMid: { value: C(0x13284a) }, uHorizon: { value: C(0x1d4452) }, uGround: { value: C(0x0a1114) }, uGlowCol: { value: C(0x331808) },
     uMoonDir: { value: V3(-0.5, 0.3, -0.8).normalize() }, uMoonCol: { value: C(0xa9c0f0) }, uSunDir: { value: V3(0.5, 0.1, -0.8).normalize() }, uSunCol: { value: C(0xffb070) },
     uCloudDark: { value: C(0x0b1222) }, uCloudLit: { value: C(0x2b3a58) }, uFlashDir: { value: V3(0, 0.5, -1).normalize() }, uFlashCol: { value: C(0xb8ccff) }, uWind: { value: new THREE.Vector2(0.01, 0.004) },

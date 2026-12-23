@@ -44,6 +44,15 @@ export const ICON = {
   back: svg('<path d="M10 6 4 12l6 6M4 12h16" stroke-width="2.6"/>'),
   chev: svg('<path d="m9 5 7 7-7 7" stroke-width="2.8"/>'),
   arrow: svg('<path d="M4 12h16m-6-6 6 6-6 6" stroke-width="2.6"/>'),
+  sun: svg('<circle cx="12" cy="12" r="4.3"/><path d="M12 2.6v2.6M12 18.8v2.6M2.6 12h2.6M18.8 12h2.6M5.4 5.4l1.9 1.9M16.7 16.7l1.9 1.9M18.6 5.4l-1.9 1.9M7.3 16.7l-1.9 1.9"/>'),
+  moon: svg('<path class="fill" d="M20.2 14.6A8.6 8.6 0 1 1 9.4 3.8a6.9 6.9 0 0 0 10.8 10.8z"/>'),
+  cloudy: svg('<path d="M7 18.5h10a4 4 0 0 0 .5-7.97A5.6 5.6 0 0 0 6.9 9a4.8 4.8 0 0 0 .1 9.5z"/>'),
+  drizzle: svg('<path d="M7 14h10a3.7 3.7 0 0 0 .5-7.4A5.2 5.2 0 0 0 7 5.4 4.3 4.3 0 0 0 7 14z"/><path d="M8.6 17.2 7.6 20M12.6 17.2l-1 2.8M16.6 17.2l-1 2.8"/>'),
+  storm: svg('<path d="M7 14h10a3.7 3.7 0 0 0 .5-7.4A5.2 5.2 0 0 0 7 5.4 4.3 4.3 0 0 0 7 14z"/><path class="fill" d="m12.9 12.6-3.3 5.2h2.8l-1 4.3 3.7-5.5h-2.7z"/>'),
+  fog: svg('<path d="M7 11h10a3.7 3.7 0 0 0 .5-7.4A5.2 5.2 0 0 0 7 2.4 4.3 4.3 0 0 0 7 11z"/><path d="M3.6 15h16.8M6 18.6h12M9 22h6"/>'),
+  auto: svg('<path d="M4.2 12a7.8 7.8 0 0 1 13.4-5.4M19.8 12a7.8 7.8 0 0 1-13.4 5.4M17.8 2.8v4h-4M6.2 21.2v-4h4"/>'),
+  clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 6.6V12l3.7 2.3"/>'),
+  play: svg('<path class="fill" d="M7.4 4.6v14.8l12-7.4z"/>'),
   flag: svg('<path d="M6 21V4M6 5h11l-2.5 4L17 13H6" stroke-width="2.4"/>'),
 };
 
@@ -54,13 +63,14 @@ const pad_ = (s, c) => cap(s, "pad " + c);
 const chip = (name) => `<kbd class="pad tb" aria-label="${name} button">${ICON[name]}</kbd>`;   // round icon chip that mirrors a touch button
 export const CONTROLS = {
   keyboard: [
-    [caps("W", "A", "S", "D") + '<span class="or">or</span>' + caps("↑", "←", "↓", "→"), "drive"],
+    [caps("W", "A", "S", "D") + '<span class="or">or</span>' + caps("\u2191", "\u2190", "\u2193", "\u2192"), "drive"],
     [cap("Space"), "drift"],
     [cap("Shift"), "boost"],
     [cap("H"), "horn"],
     [cap("R"), "respawn"],
-    [cap("C"), "compass"],
-    [cap("M"), "sound"],
+    [caps("T", "G"), "time, weather"],
+    [cap("hold F"), "fast-forward time"],
+    [caps("C", "M"), "compass, sound"],
     [cap("Esc"), "menu"],
     [cap("drag") + '<span class="or">&amp;</span>' + cap("wheel"), "look and zoom"],
   ],
@@ -73,7 +83,7 @@ export const CONTROLS = {
     [pad_("Y", "y"), "respawn"],
     [cap("R stick"), "look"],
     [cap("Select"), "compass"],
-    [cap("Start"), "menu"],
+    [cap("Start"), "menu (time and weather in there)"],
   ],
   touch: [
     [cap("left thumb"), "steer and drive"],
@@ -81,6 +91,7 @@ export const CONTROLS = {
     [chip("drift"), "drift"],
     [chip("horn"), "honk"],
     [chip("reset") + cap("hold"), "respawn"],
+    [chip("clock"), "time and weather"],
     [cap("drag"), "look around"],
     [cap("pinch"), "zoom"],
   ],
