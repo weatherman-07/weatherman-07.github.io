@@ -2,7 +2,7 @@
 // Everything is InstancedMesh with baked vertex-colour gradients + per-instance tint and a shader wind sway. Trunks get Rapier colliders.
 import * as THREE from "three";
 import { Mesher, finish, createNoise, mulberry32, sstep, lerp, clamp, TAU } from "./world-util.js";
-import { L, ZONES, WL, BOUNDS, GRID } from "./world-layout.js";
+import { L, ZONES, WL, BOUNDS, GRID, COLOSSEUM } from "./world-layout.js";
 
 const hexC = (h) => new THREE.Color(h);
 
@@ -125,7 +125,10 @@ export function buildFoliage(env) {
     return { cells, get count() { let n = 0; for (const c of cells) n += c.count; return n; }, pick(x, z) { const i = clamp(Math.floor((z + 165) / 110), 0, NC - 1), j = clamp(Math.floor((x + 165) / 110), 0, NC - 1); return cells[i * NC + j]; } };
   };
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+  let hidden = false;                                               // set while scattering something too close to the arena
+  const inArena = (x, z, pad = 0) => Math.hypot(x - COLOSSEUM.x, z - COLOSSEUM.z) < COLOSSEUM.r + pad;
   const add = (mesh0, x, y, z, sx, sy, sz, ry, color, rx = 0, rz = 0) => {
+    if (hidden || inArena(x, z)) return true;
     const mesh = mesh0.cells ? mesh0.pick(x, z) : mesh0;
     if (mesh.count >= mesh.instanceMatrix.count) return false;
     _e.set(rx, ry, rz, "YXZ"); _q.setFromEuler(_e); _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz)); mesh.setMatrixAt(mesh.count, _m);
@@ -167,19 +170,21 @@ export function buildFoliage(env) {
   const nTrees = Math.round(82 * Q);
   for (const [x, z] of spots(nTrees, 3.0, { density: 0.02, thr: -0.12 })) {
     const y = H(x, z), s = R(0.75, 1.25), th = 6 + 5 * s, ry = rnd() * TAU;
+    hidden = inArena(x, z, 4);
     add(trunks, x, y - 0.3, z, s * R(0.8, 1.1), th / 10 * R(0.9, 1.15), s * R(0.8, 1.1), ry, null);
-    colTree(x, y, z, 0.7 * s, th);
+    if (!hidden) colTree(x, y, z, 0.7 * s, th);
     const nb = 5 + ((rnd() * 3) | 0);
     for (let k = 0; k < nb; k++) { const a = rnd() * TAU, d = rnd() * 3.2 * s, rr = R(2.6, 4.2) * s; add(canopy, x + Math.cos(a) * d, y + th + R(-1.5, 2.2) * s, z + Math.sin(a) * d, rr, rr * R(0.75, 1.0), rr, rnd() * 6, GREENS[(rnd() * GREENS.length) | 0]); }
     if (rnd() < 0.5) for (let k = 0; k < 2; k++) add(canopy, x + R(-3, 3), y + th * 0.55, z + R(-3, 3), 2.2, 1.7, 2.2, rnd() * 6, GREENS[(rnd() * GREENS.length) | 0]);
   }
+  hidden = false;
   // ---------- palms ----------
-  for (const [x, z] of spots(nPalm, 1.2, { density: 0.03, thr: -0.2 })) { const y = H(x, z), s = R(0.8, 1.3); add(palms, x, y - 0.1, z, s, s * R(0.9, 1.2), s, rnd() * TAU, [0xd8e8c0, 0xffffff, 0xc8dca8][(rnd() * 3) | 0]); colTree(x, y, z, 0.4 * s, 7); }
+  for (const [x, z] of spots(nPalm, 1.2, { density: 0.03, thr: -0.2 })) { const y = H(x, z), s = R(0.8, 1.3); hidden = inArena(x, z, 4); add(palms, x, y - 0.1, z, s, s * R(0.9, 1.2), s, rnd() * TAU, [0xd8e8c0, 0xffffff, 0xc8dca8][(rnd() * 3) | 0]); if (!hidden) colTree(x, y, z, 0.4 * s, 7); hidden = false; }
   // ---------- bamboo groves ----------
   const groves = [[96, -14], [112, -30], [84, -46], [108, -48], [-42, 60], [-64, 70], [58, 100], [30, 104]];
   for (let g = 0; g < groves.length; g++) {
     const [gx, gz] = groves[g]; let placed = 0;
-    for (let t = 0; t < 60 && placed < Math.max(2, Math.round(nBam / groves.length)); t++) { const x = gx + R(-9, 9), z = gz + R(-9, 9); if (!free(x, z, 1.8)) continue; const y = H(x, z), s = R(0.85, 1.2); add(bamboo, x, y - 0.1, z, s, s * R(0.9, 1.15), s, rnd() * TAU, [0xd0e0a0, 0xffffff, 0xb8d890][(rnd() * 3) | 0]); colTree(x, y, z, 1.4 * s, 10, "wood"); placed++; }
+    for (let t = 0; t < 60 && placed < Math.max(2, Math.round(nBam / groves.length)); t++) { const x = gx + R(-9, 9), z = gz + R(-9, 9); if (!free(x, z, 1.8)) continue; const y = H(x, z), s = R(0.85, 1.2); hidden = inArena(x, z, 5); add(bamboo, x, y - 0.1, z, s, s * R(0.9, 1.15), s, rnd() * TAU, [0xd0e0a0, 0xffffff, 0xb8d890][(rnd() * 3) | 0]); if (!hidden) colTree(x, y, z, 1.4 * s, 10, "wood"); hidden = false; placed++; }
   }
   // ---------- shrubs ----------
   for (const [x, z] of spots(nShrub, 1.0, { density: 0.04, thr: -0.25, slope: 0.6 })) { const y = H(x, z), s = R(0.9, 2.0); add(canopy, x, y + s * 0.5, z, s * 1.4, s * 0.9, s * 1.4, rnd() * 6, GREENS[(rnd() * GREENS.length) | 0]); }
@@ -209,7 +214,7 @@ export function buildFoliage(env) {
   for (const [x, z] of spots(nRock, 1.4, { slope: 0.8, road: 2.4, density: 0.03, thr: -0.3 })) {
     const i = (rnd() * 3) | 0, s = Math.pow(rnd(), 1.8) * 2.4 + 0.45, y = H(x, z);
     add(rocks[i], x, y + s * 0.2, z, s * R(0.9, 1.4), s * R(0.7, 1.1), s * R(0.9, 1.4), rnd() * TAU, [0xffffff, 0xe8e0d0, 0xd8e0d0][(rnd() * 3) | 0], R(-0.2, 0.2), R(-0.2, 0.2));
-    if (s > 0.95) env.colliders.push(ctx.physics.addStatic(ctx.RAPIER.ColliderDesc.ball(s * 0.82).setTranslation(x, y + s * 0.15, z), "stone"));
+    if (s > 0.95 && !inArena(x, z)) env.colliders.push(ctx.physics.addStatic(ctx.RAPIER.ColliderDesc.ball(s * 0.82).setTranslation(x, y + s * 0.15, z), "stone"));
   }
   refresh();
   return { Q, sets, free, spots, add, canopy, canopyLo, geos, matSway, matStill, matGrass, colTree, refresh };

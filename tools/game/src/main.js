@@ -16,6 +16,7 @@ import { createLife } from "./life.js";
 import { createShow } from "./show.js";
 import { createCameraRig } from "./camera.js";
 import { createAudio } from "./audio.js";
+import { createArena } from "./arena.js";
 
 export async function startGame({ posts = [], onClose = () => {} } = {}) {
   const touch = matchMedia("(pointer: coarse)").matches;
@@ -74,6 +75,7 @@ export async function startGame({ posts = [], onClose = () => {} } = {}) {
     ctx.input = mount(createInput(ctx));
     ctx.cam = mount(createCameraRig(ctx));
     ctx.audio = mount(createAudio(ctx));
+    ctx.arena = mount(createArena(ctx));              // boxing ring; null if it fails to build
     ctx.ui.setLoading(0.95, "almost there");
     // let the first frames compile shaders before the loading screen goes away
     ctx.atmosphere.render(0.016); await new Promise((r) => requestAnimationFrame(r));
@@ -112,8 +114,10 @@ export async function startGame({ posts = [], onClose = () => {} } = {}) {
       ctx.atmosphere.setClearing(clearing);                // legacy: stays 0, the clock owns time of day now
       ctx.atmosphere.update(dt, ctx.time);
       ctx.audio.update(dt, ctx.time);
+      ctx.arena && ctx.arena.update(dt);
     }
     ctx.cam.update(dt, ctx.time);
+    ctx.arena && ctx.arena.frame(dt);                     // ringside camera while the player is parked by the ring
     ctx.ui.update(dt, ctx.time);
     ctx.atmosphere.render(dt);
   };

@@ -138,6 +138,8 @@ export function buildHuman(o = {}) {
   }
   // ---- dizzy stars (shown while lying dazed)
   if (!o.pandit) for (let k = 0; k < 3; k++) { const a = (k / 3) * TAU; E(stars, "sph", [Math.cos(a) * 0.22, Math.sin(k * 2.0) * 0.03, Math.sin(a) * 0.22], [0.075, 0.075, 0.075], null, "star*3", "stars"); }
+  // ---- character-specific parts and joints (see life-cameos.js)
+  if (o.extra) o.extra({ b, M, G, E, hips, torso, head, shL, elL, shR, elR, hipL, hipR, handL, handR });
   return compile(b);
 }
 

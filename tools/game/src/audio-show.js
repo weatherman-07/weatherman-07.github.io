@@ -16,6 +16,7 @@ import { voice } from "./audio-voice.js";
 import { sa } from "./audio-inst.js";
 
 const CONCH_GAIN = 0.13, DRUM_GAIN = 0.3, BOW_GAIN = 0.3, ARROW_GAIN = 0.14, FIRE_GAIN = 0.22, IGNITE_GAIN = 0.33, COLLAPSE_GAIN = 0.24, BOOM_GAIN = 0.36, CROWD_GAIN = 0.3;   // trimmed with the offline harness: standing at the arena centre or right beside the effigy the collapse peaks about -6 dBFS and everything else stays below about -8 (the loudest existing one-shot, near thunder, is -5)
+const WHISTLE_K = 0.5;   // launch whistle level relative to the boom (tuned below)
 const boomDelay = (d) => { const s = d / 343; return Math.min(4, s < 2 ? s : 2 + (s - 2) * 0.5); };   // sound lags light, compressed so the sky show never lags more than ~4 s
 const pos = (d) => (d && fin(d.x) && fin(d.z) ? { x: d.x, y: fin(d.y) ? d.y : 0, z: d.z } : null);
 const sizeOf = (d) => { const s = fin(d.size) ? d.size : 1; return clamp(s > 4 ? s / 22 : s, 0.3, 1.5); };   // a unit-less size, or a burst radius in metres
@@ -240,10 +241,10 @@ export function createShowAudio(env) {
     for (let i = 0, n = Q === 0 ? 1 : Q === 1 ? 3 : 5; i < n; i++) tick(env, at(rr(-0.7, 0.7)), tb + 0.08 + Math.pow(Math.random(), 1.4) * (0.5 + 0.8 * sz), rr(1800, 5000), 1.2, rr(0.012, 0.04), rr(0.15, 0.4) * amt);
     drum.tg = Math.min(1, drum.tg + 0.03); cheerBump(0.18 + 0.12 * sz, 1.2 + delay);                         // each burst draws a little "ooh" from the crowd
   }
-  function launch(d) {   // optional (show:launch): the rocket's whistle at the launch point, when the show reports it
+  function launch(d) {   // show:launch {x,y,z (launch point), bx,by,bz (burst point), delay (rise time, s)}: the rocket's whistle climbs for exactly the rise
     const now = ac.currentTime, p = pos(d) || arena(); T.launchSeen = true; if (M().fireworks || now - launchBurst < 0.1) return; launchBurst = now;
-    const c = spot(p, 40, 0.38, BOOM_GAIN * 0.5, 0.2), delay = boomDelay(spatial(Lp, p.x, p.y, p.z, 40, 0.38).dist); if (c.gain < 0.01) return;
-    whistle(c.dest, now + 0.01 + delay, clamp(fin(d.dur) ? d.dur : 1, 0.4, 1.6), 650, 2500, 0.07);
+    const c = spot(p, 40, 0.38, BOOM_GAIN * WHISTLE_K, 0.2), lag = boomDelay(spatial(Lp, p.x, p.y, p.z, 40, 0.38).dist); if (c.gain < 0.01) return;
+    whistle(c.dest, now + 0.01 + lag, clamp(fin(d.delay) ? d.delay : fin(d.dur) ? d.dur : 1.6, 0.5, 2.6), 650, 2500, 0.07);
   }
 
   // ------------------------------------------------------------------------------------------------ crowd
