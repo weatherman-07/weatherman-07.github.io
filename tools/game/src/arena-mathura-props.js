@@ -1,4 +1,4 @@
-// Things for the Mathura match: the elephant Kuvalayapida, Kamsa's royal dais, the arena dressing, Govardhan hill,
+// Things for the Mathura match: the elephant Kuvalayapida, Kamsa's royal dais, Govardhan hill,
 // cows and a bull, the crane demon's head, the whirlwind demon, butter pots, a crown and floating music notes.
 // Procedural; geometry is merged per part and vertex coloured. dispose() frees everything made here.
 import * as THREE from "three";
@@ -190,23 +190,6 @@ export function createMathuraProps() {
     return g;
   }
 
-  // garland strings, flags and ribbons round the arena, as the text describes it (10.42.33)
-  function dressing(floor) {
-    const flower = [0xff8a1a, 0xffc21a, 0xfff6e6, 0xe0243c], out = [];
-    const spans = [];
-    for (let a = 100; a < 262; a += 18) spans.push(a);
-    for (const a0 of spans) {
-      for (let i = 0; i <= 14; i++) {
-        const u = i / 14, a = (a0 + u * 18) * PI / 180, r = 10.9, y = floor + 2.7 - Math.sin(u * PI) * 0.75;
-        out.push(part(sph(0.12, 7, 6), flower[(i + (a0 / 18 | 0)) % 4], { p: [Math.sin(a) * r, y, Math.cos(a) * r] }));
-      }
-      const a = a0 * PI / 180, x = Math.sin(a) * 10.9, z = Math.cos(a) * 10.9;
-      out.push(part(cyl(0.05, 0.05, 3.4, 6), 0x7a4a24, { p: [x, floor + 1.7, z] }), part(sph(0.11), 0xecb33a, { p: [x, floor + 3.45, z] }),
-        part(cone(0.34, 1.0, 3), a0 % 36 ? 0xff8a18 : 0x1f8a55, { r: [0, 0, -PI / 2], s: [1, 1, 0.14], p: [x + 0.52, floor + 3.1, z] }));
-    }
-    return group(mesh(out));
-  }
-
   // a floating music note
   let noteTex = null;
   function note() {
@@ -222,7 +205,7 @@ export function createMathuraProps() {
   }
 
   return {
-    matki, splat, crown, cow, bull, crane, whirlwind, govardhan, elephant, dais, dressing, note,
+    matki, splat, crown, cow, bull, crane, whirlwind, govardhan, elephant, dais, note,
     dispose() { for (const list of [geos, mats, texs]) { for (const x of list) x.dispose(); list.length = 0; } cache.clear(); },
   };
 }

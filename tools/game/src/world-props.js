@@ -139,7 +139,8 @@ export function buildRoadside(env) {
 // ---------------------------------------------------------------------------------------------- strings of lights, flags, lanterns
 const catenary = (a, b, sag, n) => { const out = []; for (let i = 0; i <= n; i++) { const t = i / n; out.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t) - sag * 4 * t * (1 - t), lerp(a[2], b[2], t)]); } return out; };
 
-export function buildStrings(env) {
+// a reusable set of pole-and-string decorations (catenary wires with bulbs / pennants / paper lanterns); call finalize() once at the end
+export function createStringSet(env, opt = {}) {
   const { H, noise, sh, level } = env, group = env.group, rnd = mulberry32(31337);
   const strings = [], flags = [], lanterns = [];
   const poles = new Mesher({ ground: H, noise, seed: 951, def: { moss: 0.1, bev: 0.03, aob: 0.1 } });
@@ -153,27 +154,8 @@ export function buildStrings(env) {
     if (o.lanterns) for (let i = 2; i < n - 1; i += o.lanterns) lanterns.push([pts[i][0], pts[i][1] - 0.1, pts[i][2], i % 3]);
     return pts;
   };
-  // avenue: pole lines on both sides in front of the gopuram, cross strings
-  const ave = []; for (let z = -4; z >= -36; z -= 8) ave.push(z);
-  const L1 = ave.map((z) => pole(-6.4, z, 7.2)), R1 = ave.map((z) => pole(6.4, z, 7.2));
-  for (let i = 0; i < ave.length - 1; i++) { link(L1[i], L1[i + 1], { sag: 0.7 }); link(R1[i], R1[i + 1], { sag: 0.7 }); }
-  for (let i = 0; i < ave.length; i += 1) link(L1[i], R1[i], { sag: 1.0, step: 1.0, flags: i % 2 === 0, lanterns: i % 2 === 1 ? 4 : 0 });
-  // plaza and bridge approach: flags
-  const pz = [[-10, 14], [10, 14], [-10, 4], [10, 4]].map(([x, z]) => pole(x, z, 6.4));
-  link(pz[0], pz[1], { flags: true, sag: 1.2, bulbs: false }); link(pz[2], pz[3], { flags: true, sag: 1.2, bulbs: false }); link(pz[0], pz[2], { sag: 0.8 }); link(pz[1], pz[3], { sag: 0.8 });
-  // courtyard: along the mandapa approach
-  const cp = [[-9, -58], [9, -58], [-9, -70], [9, -70]].map(([x, z]) => pole(x, z, 6.0));
-  link(cp[0], cp[1], { flags: true, sag: 1.0, lanterns: 5 }); link(cp[2], cp[3], { flags: true, sag: 1.0, lanterns: 5 }); link(cp[0], cp[2], { sag: 0.7 }); link(cp[1], cp[3], { sag: 0.7 });
-  // ghat and torana grove
-  const gp = [[10, 48], [34, 48], [10, 62], [34, 62]].map(([x, z]) => pole(x, z, 6.2));
-  link(gp[0], gp[1], { flags: true, sag: 1.4, lanterns: 4 }); link(gp[2], gp[3], { flags: true, sag: 1.4 }); link(gp[0], gp[2], { sag: 0.8 }); link(gp[1], gp[3], { sag: 0.8 });
-  const tp = [[34, 70], [54, 70], [34, 84], [54, 84]].map(([x, z]) => pole(x, z, 6.0));
-  link(tp[0], tp[1], { flags: true, sag: 1.2, lanterns: 4 }); link(tp[2], tp[3], { flags: true, sag: 1.2 }); link(tp[0], tp[2], { sag: 0.8 }); link(tp[1], tp[3], { sag: 0.8 });
-  // prayer flags across the river west of the stone bridge and at the rope bridge towers
-  const rf = [[-14, 30], [-14, 50]].map(([x, z]) => pole(x, z, 8.5)); link(rf[0], rf[1], { flags: true, sag: 1.6, bulbs: false });
-  const ps = [[-86.8, 18], [-81.2, 18], [-86.8, 44], [-81.2, 44]].map(([x, z]) => pole(x, z, 5.0)); link(ps[0], ps[2], { flags: true, sag: 1.0, bulbs: false }); link(ps[1], ps[3], { flags: true, sag: 1.0, bulbs: false });
-
-  finish(env, poles, env.mats.struct, { name: "strings-poles" });
+  const finalize = () => {
+  finish(env, poles, env.mats.struct, { name: (opt.name || "strings") + "-poles" });
   const q = level === "low" ? 0.5 : 1;
   // bulbs: instanced emissive spheres
   const bulbGeo = new THREE.IcosahedronGeometry(0.075, 0), bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
@@ -201,6 +183,34 @@ export function buildStrings(env) {
   const lant = new THREE.InstancedMesh(lGeo, lMat, Math.max(1, lanterns.length)); const lcols = [0xff7a2a, 0xffa030, 0xff5a30].map((h) => new THREE.Color(h).multiplyScalar(2.4));
   lanterns.forEach((l, i) => { _m.makeTranslation(l[0], l[1] - 0.7, l[2]); lant.setMatrixAt(i, _m); lant.setColorAt(i, lcols[l[3]]); });
   lant.instanceMatrix.needsUpdate = true; if (lant.instanceColor) lant.instanceColor.needsUpdate = true; lant.computeBoundingSphere(); lant.name = "lanterns"; group.add(lant);
-  lanterns.forEach((l, i) => { if (i % 2 === 0) env.lamp(l[0], l[1] - 0.4, l[2], { color: 0xffa040, intensity: 0.9, distance: 8, glow: 0.7, flicker: 0.45 }); });
+  lanterns.forEach((l, i) => { if (i % (opt.lampEvery || 2) === 0) env.lamp(l[0], l[1] - 0.4, l[2], { color: 0xffa040, intensity: 0.9, distance: 8, glow: 0.7, flicker: 0.45 }); });
+  env.updaters.push(() => { const k = 0.1 + 0.9 * sh.U.uLamp.value; bulbMat.color.setScalar(k); lMat.color.setScalar(k); });
   env.disposers.push(() => { group.remove(bulbs, flagMesh, lant); bulbGeo.dispose(); bulbMat.dispose(); bulbs.dispose(); fGeo.dispose(); fMat.dispose(); lGeo.dispose(); lMat.dispose(); lant.dispose(); });
+  };
+  return { pole, link, finalize, poles };
+}
+
+export function buildStrings(env) {
+  const { pole, link, finalize } = createStringSet(env);
+  // avenue: pole lines on both sides in front of the gopuram, cross strings
+  const ave = []; for (let z = -4; z >= -36; z -= 8) ave.push(z);
+  const L1 = ave.map((z) => pole(-6.4, z, 7.2)), R1 = ave.map((z) => pole(6.4, z, 7.2));
+  for (let i = 0; i < ave.length - 1; i++) { link(L1[i], L1[i + 1], { sag: 0.7 }); link(R1[i], R1[i + 1], { sag: 0.7 }); }
+  for (let i = 0; i < ave.length; i += 1) link(L1[i], R1[i], { sag: 1.0, step: 1.0, flags: i % 2 === 0, lanterns: i % 2 === 1 ? 4 : 0 });
+  // plaza and bridge approach: flags
+  const pz = [[-10, 14], [10, 14], [-10, 4], [10, 4]].map(([x, z]) => pole(x, z, 6.4));
+  link(pz[0], pz[1], { flags: true, sag: 1.2, bulbs: false }); link(pz[2], pz[3], { flags: true, sag: 1.2, bulbs: false }); link(pz[0], pz[2], { sag: 0.8 }); link(pz[1], pz[3], { sag: 0.8 });
+  // courtyard: along the mandapa approach
+  const cp = [[-9, -58], [9, -58], [-9, -70], [9, -70]].map(([x, z]) => pole(x, z, 6.0));
+  link(cp[0], cp[1], { flags: true, sag: 1.0, lanterns: 5 }); link(cp[2], cp[3], { flags: true, sag: 1.0, lanterns: 5 }); link(cp[0], cp[2], { sag: 0.7 }); link(cp[1], cp[3], { sag: 0.7 });
+  // ghat and torana grove
+  const gp = [[10, 48], [34, 48], [10, 62], [34, 62]].map(([x, z]) => pole(x, z, 6.2));
+  link(gp[0], gp[1], { flags: true, sag: 1.4, lanterns: 4 }); link(gp[2], gp[3], { flags: true, sag: 1.4 }); link(gp[0], gp[2], { sag: 0.8 }); link(gp[1], gp[3], { sag: 0.8 });
+  const tp = [[34, 70], [54, 70], [34, 84], [54, 84]].map(([x, z]) => pole(x, z, 6.0));
+  link(tp[0], tp[1], { flags: true, sag: 1.2, lanterns: 4 }); link(tp[2], tp[3], { flags: true, sag: 1.2 }); link(tp[0], tp[2], { sag: 0.8 }); link(tp[1], tp[3], { sag: 0.8 });
+  // prayer flags across the river west of the stone bridge and at the rope bridge towers
+  const rf = [[-14, 30], [-14, 50]].map(([x, z]) => pole(x, z, 8.5)); link(rf[0], rf[1], { flags: true, sag: 1.6, bulbs: false });
+  const ps = [[-86.8, 18], [-81.2, 18], [-86.8, 44], [-81.2, 44]].map(([x, z]) => pole(x, z, 5.0)); link(ps[0], ps[2], { flags: true, sag: 1.0, bulbs: false }); link(ps[1], ps[3], { flags: true, sag: 1.0, bulbs: false });
+
+  finalize();
 }

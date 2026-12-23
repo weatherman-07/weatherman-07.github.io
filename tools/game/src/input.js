@@ -5,7 +5,8 @@
 //        look {x, y}   orbit delta for THIS frame in radians (drag / right stick), consumed by the camera,
 //        lookActive    true while the user is dragging / pushing the right stick,
 //        zoom          wheel/pinch delta accumulated for this frame (camera consumes), device: "keyboard"|"gamepad"|"touch"
-// Events emitted: input:honk, input:reset, input:pause {key:"esc"|"p"|"pad"}, input:mute, input:compass, input:enter, input:device (d),
+// Events emitted: input:honk, input:reset, input:pause {key:"esc"|"p"|"pad"}, input:mute, input:compass, input:time (T), input:weather (G),
+//        input:enter, input:device (d),
 //        input:any {device} (any deliberate input: starts the game from the title card, skips the camera descent),
 //        input:nav ("up"|"down"|"left"|"right"), input:select, input:back (gamepad menu navigation, only while not driving).
 
@@ -41,7 +42,9 @@ export function createInput(ctx) {
   const inUI = (e) => !!(e.target && e.target.closest && e.target.closest(".g-hit, .g-menu, .g-card, .g-finale"));
   let lastDev = state.device;
   const setDevice = (d) => { if (d !== lastDev) { lastDev = state.device = d; emit("input:device", d); } };
+  const typing = (t) => !!(t && t.closest && t.closest("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=''], [contenteditable=true]"));
   const onKey = (e) => {
+    if (typing(e.target)) return;                                   // never steal keys from a text field
     const k = keyName(e), down = e.type === "keydown";
     if (!down) {                                    // key-ups are always honoured, so a modifier pressed in between can never leave a key stuck
       pressedEdge.delete(k); delete keys[k];
@@ -62,12 +65,14 @@ export function createInput(ctx) {
       if (k === "esc" || k === "p") { pend.pause = true; emit("input:pause", { key: k }); }
       else if (k === "m") emit("input:mute");
       else if (k === "c") emit("input:compass");
+      else if (k === "t") emit("input:time");                       // cycle the time of day presets
+      else if (k === "g") emit("input:weather");                    // cycle the weather
       else if (k === "enter") { if (!native) emit("input:enter"); }
       else if (play) {
         if (k === "h") emit("input:honk");
         else if (k === "r") { pend.reset = true; emit("input:reset"); }
       }
-      if (k !== "esc" && k !== "p" && k !== "m") emit("input:any", { device: "keyboard", key: k });
+      if (k !== "esc" && k !== "p" && k !== "m" && k !== "t" && k !== "g") emit("input:any", { device: "keyboard", key: k });   // t / g never start the game or skip the intro
     }
     if (!native) keys[k] = true; else delete keys[k];
   };
@@ -263,6 +268,7 @@ export function createInput(ctx) {
     state,
     get lastDevice() { return state.device; },
     update(dt) {
+      if (ctx.clock) ctx.clock.fast = !!keys.f && playing();     // hold F: fast-forward the world clock
       pollPad(dt);
       const ok = playing();
       if (tRoot) tRoot.classList.toggle("on", phase() === "play" && !ctx.paused && state.device === "touch");   // hybrids: the pad hides while the keyboard / a gamepad is in use

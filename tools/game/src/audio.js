@@ -6,14 +6,17 @@
 //   + a shared convolution reverb (dark stone / foliage IR) fed by sends.
 // Layers: audio-engine (putt-putt), audio-drive (tyres, wind, squeal, landing, splash, boost), audio-ambience (rain, wind, jungle,
 // birds, chimes; selectable rain presets), audio-sfx (bells, thunder, impacts, horn, UI), audio-music (tanpura + raga phrases + dawn
-// theme), audio-life (positional waterfalls + animal / pedestrian voices on life:sound).
-import { clamp, glide, G, F, curveLimit, curveBuzz, makeNoise, makeIR, fin } from "./audio-util.js";
+// theme), audio-life (positional waterfalls + animal / pedestrian / pandit voices on life:sound), audio-clock (time-of-day events),
+// audio-show (the Ramlila: conch, dhol, bow + arrow, fire, fireworks, crowd, on show:* events).
+import { clamp, sstep, glide, G, F, curveLimit, curveBuzz, makeNoise, makeIR, fin } from "./audio-util.js";
 import { createEngine } from "./audio-engine.js";
 import { createDrive } from "./audio-drive.js";
 import { createAmbience, RAIN_PRESETS, DEFAULT_RAIN } from "./audio-ambience.js";
 import { createSfx } from "./audio-sfx.js";
 import { createMusic } from "./audio-music.js";
 import { createAudioLife } from "./audio-life.js";
+import { createClockLayer } from "./audio-clock.js";
+import { createShowAudio } from "./audio-show.js";
 
 const KEY = "weather-muted", RAIN_KEY = "weather-rain", MASTER = 0.5;
 const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
@@ -31,7 +34,8 @@ export function makeCore(ac, ctx, rainId) {
   comp.threshold.value = -16; comp.knee.value = 18; comp.ratio.value = 3.2; comp.attack.value = 0.006; comp.release.value = 0.22; lim.curve = curveLimit();
   master.connect(comp); comp.connect(tone); tone.connect(lim); lim.connect(ac.destination);
   const buses = { veh: G(ac, 1), amb: G(ac, 1), sfx: G(ac, 1), music: G(ac, 1), musicWet: G(ac, 1), master }, duckN = G(ac, 1), duckW = G(ac, 1);
-  buses.veh.connect(master); buses.amb.connect(master); buses.sfx.connect(master); buses.music.connect(duckN); duckN.connect(master);
+  const ambLP = F(ac, "lowpass", 16000, -3);   // fog muffles the ambience: its cut-off follows clock.fog (see step()). Q -3 dB = Butterworth: a low-pass that can never add a resonant lift to the rain band
+  buses.veh.connect(master); buses.amb.connect(ambLP); ambLP.connect(master); buses.sfx.connect(master); buses.music.connect(duckN); duckN.connect(master);
   // shared reverb: sends feed revIn
   const revIn = G(ac, 1), revHP = F(ac, "highpass", 180, 0.7), conv = ac.createConvolver(), revLP = F(ac, "lowpass", 6500, 0.6), revOut = G(ac, 0.55);
   conv.buffer = makeIR(ac, Q === 0 ? 1.5 : Q === 1 ? 2.1 : 2.7); revIn.connect(revHP); revHP.connect(conv); conv.connect(revLP); revLP.connect(revOut); revOut.connect(master);
@@ -40,9 +44,12 @@ export function makeCore(ac, ctx, rainId) {
   // ducking: music (and only music) dips under big events, then recovers
   let duckV = 1, duckHold = 0;
   env.duck = (depth, hold = 0.4) => { const now = ac.currentTime, tg = 1 - clamp(depth, 0, 0.9); if (tg < duckV) { duckV = tg; glide(duckN.gain, tg, now, 0.04); glide(duckW.gain, tg, now, 0.04); } duckHold = Math.max(duckHold, now + hold); };
-  const S = { speed: 0, speedMs: 0, rpm: 0.12, grounded: true, drifting: false, boosting: false, steer: 0, inWater: false, upsideDown: false, vy: 0, throttle: 0, braking: false, reversing: false, skid: 0, driftAngle: 0, driftAmt: 0, airtime: 0, bottomed: false, storm: 0.8, clearing: 0, flash: 0, phase: "play", paused: false, engineOn: false };
+  const S = { speed: 0, speedMs: 0, rpm: 0.12, grounded: true, drifting: false, boosting: false, steer: 0, inWater: false, upsideDown: false, vy: 0, throttle: 0, braking: false, reversing: false, skid: 0, driftAngle: 0, driftAmt: 0, airtime: 0, bottomed: false, flash: 0, phase: "play", paused: false, engineOn: false,
+    // the clock (ctx.clock): hour 0..24, dayPhase id, daylight / night / twilight / rain / cloud / fog / lightning / wind 0..1, lapsing (time-lapse in progress)
+    hasClock: false, hour: 22.5, dayPhase: "night", daylight: 0, night: 1, twilight: 0, rain: 0.8, cloud: 0.8, fog: 0.2, lightning: 0.8, wind: 0.5, lampLevel: 1, lapsing: false,
+    storm: 0.8, clearing: 0, wet: 0, lapseK: 0 };   // storm = rain and clearing = daylight x (1 - rain) (the old names); wet = how wet the ground is (slow); lapseK = smoothed lapsing
   env.S = S;
-  const core = { ac, ctx, env, S, master, tone, buses, ready: false, frameAvg: 1 / 60, look: 0.1, accum: 0, lastUpdate: 0, idled: false, idleAmb: 0, lastPaused: false };
+  const core = { ac, ctx, env, S, master, tone, ambLP, buses, ready: false, frameAvg: 1 / 60, look: 0.1, accum: 0, lastUpdate: 0, idled: false, idleAmb: 0, lastPaused: false };
 
   core.readListener = () => {   // camera position + its horizontal right vector (for panning)
     const c = ctx.camera; if (!c || !c.position) return; const L = env.L, p = c.position, q = c.quaternion;
@@ -62,7 +69,17 @@ export function makeCore(ac, ctx, rainId) {
       S.airtime = fin(V.airtime) ? Math.max(0, V.airtime) : (S.grounded ? 0 : 0.3);
     }
     S.throttle = V && fin(V.throttle) ? V.throttle : I && fin(I.throttle) ? I.throttle : 0;
-    S.storm = A && fin(A.storm) ? A.storm : 0.8; S.clearing = A && fin(A.clearing) ? A.clearing : 0; S.flash = A && fin(A.flash) ? A.flash : 0;
+    const K = ctx.clock, f01 = (v, d) => (fin(v) ? clamp(v, 0, 1) : d);
+    if (K) {
+      S.hasClock = true; S.hour = fin(K.hour) ? ((K.hour % 24) + 24) % 24 : 22.5; S.dayPhase = K.phase || "night";
+      S.daylight = f01(K.daylight, 0); S.night = f01(K.night, 1); S.twilight = f01(K.twilight, 0); S.rain = f01(K.rain, 0); S.cloud = f01(K.cloud, 0); S.fog = f01(K.fog, 0);
+      S.lightning = f01(K.lightning, 0); S.wind = f01(K.wind, 0.15); S.lampLevel = f01(K.lampLevel, 1); S.lapsing = !!K.lapsing;
+    } else {   // no clock (an older integration): make do with the atmosphere's storm / clearing
+      const st = A && fin(A.storm) ? clamp(A.storm, 0, 1) : 0.8, cl = A && fin(A.clearing) ? clamp(A.clearing, 0, 1) : 0;
+      S.hasClock = false; S.hour = cl > 0.5 ? 6.3 : 22.5; S.dayPhase = cl > 0.5 ? "dawn" : "night"; S.daylight = cl; S.night = 1 - cl; S.twilight = 0; S.rain = st * (1 - cl); S.cloud = st; S.fog = 0.2 * st;
+      S.lightning = st * (1 - cl); S.wind = A && fin(A.wind) ? clamp(A.wind, 0, 1) : 0.6 * st; S.lampLevel = 1 - cl; S.lapsing = false;
+    }
+    S.storm = S.rain; S.clearing = clamp(S.daylight * (1 - S.rain), 0, 1); S.flash = A && fin(A.flash) ? A.flash : 0;
     S.phase = (ctx.ui && ctx.ui.phase) || "play"; S.paused = !!ctx.paused;
     S.engineOn = !!V && S.phase === "play" && !S.paused;
   };
@@ -73,7 +90,7 @@ export function makeCore(ac, ctx, rainId) {
     if (paused !== core.lastPaused) { core.lastPaused = paused; glide(tone.frequency, paused ? 2000 : 15000, now, 0.15); glide(buses.music.gain, paused ? 1.15 : 1, now, 0.4); }
     if (paused || stale) { if (!core.idled) { core.idled = true; core.engine.idle(now); core.drive.idle(now); } if (now - core.idleAmb > 0.1) { core.amb.idleUpdate(now, now - core.idleAmb); core.idleAmb = now; } } else core.idled = false;
     if (!core.idled) core.engine.pump(now, core.look);
-    core.amb.pump(now); core.music.pump(now); core.sfx.update(now);
+    core.amb.pump(now); core.clk.pump(now); core.music.pump(now); core.show.pump(now); core.sfx.update(now);
     if (now > duckHold && duckV < 1) { duckV = 1 - (1 - duckV) * Math.exp(-dt / 0.9); if (duckV > 0.995) duckV = 1; glide(duckN.gain, duckV, now, 0.08); glide(duckW.gain, duckV, now, 0.08); }
   };
   // per-frame work (about 30 Hz of parameter updates is plenty): follow the vehicle / weather state
@@ -85,8 +102,11 @@ export function makeCore(ac, ctx, rainId) {
     if (core.accum < 0.028) { if (!core.idled) core.engine.pump(now, core.look); return; }
     const d = core.accum; core.accum = 0;
     core.readListener(); core.readState();
-    core.engine.update(now, d, S); core.drive.update(now, d, S); core.amb.update(now, d, S); core.music.update(now, d, S); core.life.update(now, d, S);
-    if (!core.lastPaused) glide(tone.frequency, 17000 - 7500 * clamp(S.storm, 0, 1) * (1 - clamp(S.clearing, 0, 1)), now, 0.3);   // the rain takes the top off the mix
+    S.wet += (S.rain - S.wet) * (1 - Math.exp(-d / (S.rain > S.wet ? 8 : 90)));                      // the ground wets quickly and dries slowly (tyres, frogs)
+    S.lapseK += ((S.lapsing ? 1 : 0) - S.lapseK) * (1 - Math.exp(-d / (S.lapsing ? 1.2 : 3)));       // smoothed 'a time-lapse is running'
+    core.engine.update(now, d, S); core.drive.update(now, d, S); core.amb.update(now, d, S); core.clk.update(now, d, S); core.music.update(now, d, S); core.life.update(now, d, S); core.show.update(now, d, S);
+    glide(ambLP.frequency, 16000 * Math.pow(0.12, S.fog), now, 1.2);                                   // fog: a gentle low-pass on the ambience (about 1.9 kHz in full fog)
+    if (!core.lastPaused) glide(tone.frequency, 17000 - 6500 * S.rain - 3500 * S.fog, now, 0.3);       // the rain and the fog take the top off the mix
     if (!core.idled) core.engine.pump(now, core.look);
   };
   return core;
@@ -94,14 +114,18 @@ export function makeCore(ac, ctx, rainId) {
 
 export function makeLayers(core) {
   const { env } = core, mk = (name, f) => { try { return f(env); } catch (e) { console.warn("audio: " + name + " failed to build", e); return NUL; } };
-  core.engine = mk("engine", createEngine); core.drive = mk("drive", createDrive); core.amb = mk("ambience", createAmbience); core.sfx = mk("sfx", createSfx); core.music = mk("music", createMusic); core.life = mk("life", createAudioLife);
-  const { engine, drive, amb, sfx, music, life } = core;
+  core.engine = mk("engine", createEngine); core.drive = mk("drive", createDrive); core.amb = mk("ambience", createAmbience); core.sfx = mk("sfx", createSfx); core.music = mk("music", createMusic); core.life = mk("life", createAudioLife); core.clk = mk("clock", createClockLayer); core.show = mk("show", createShowAudio);
+  const { engine, drive, amb, sfx, music, life, clk, show, S } = core;
   core.handlers = {
     "vehicle:honk": (d) => sfx.horn(d), "vehicle:flip": (d) => drive.flip(d), "vehicle:reset": (d) => { drive.reset(d); engine.restart(); }, "vehicle:land": (d) => drive.land(d), "vehicle:boost": (d) => drive.boost(d), "vehicle:drift": (d) => drive.drift(d), "vehicle:splash": (d) => drive.splash(d),
-    lightning: (d) => sfx.thunder(d), bell: (d) => sfx.bell(d), impact: (d) => sfx.impact(d), "prop:smash": (d) => sfx.smash(d), collect: (d) => sfx.collect(d),
+    lightning: (d) => { const g = S.hasClock ? sstep(0.08, 0.45, S.lightning) : 1; if (g > 0.02) sfx.thunder(d, g); },   // thunder only while the clock's lightning is meaningfully above 0
+    "clock:phase": (d) => { clk.phase(d); music.phase(d); }, "clock:set": (d) => clk.set(d),
+    bell: (d) => sfx.bell(d), impact: (d) => sfx.impact(d), "prop:smash": (d) => sfx.smash(d), collect: (d) => sfx.collect(d),
     "zone:enter": (d) => sfx.zone(d), "lamp:lit": (d) => sfx.lamp(d), "boost:pad": (d) => sfx.pad(d), cleared: () => music.cleared(), "life:sound": (d) => life.life(d), "life:bump": (d) => life.bump(d),
+    // the Ramlila show (src/show.js); show:draw and show:launch are optional extras a richer show may emit
+    "show:start": (d) => show.start(d), "show:arrow": (d) => show.arrow(d), "show:ignite": (d) => show.ignite(d), "show:burst": (d) => show.burst(d), "show:collapse": (d) => show.collapse(d), "show:end": (d) => show.end(d), "show:draw": (d) => show.draw(d), "show:launch": (d) => show.launch(d),
   };
-  core.dispose = () => { for (const l of [engine, drive, amb, sfx, music, life]) { try { l.dispose(); } catch (e) { /* ok */ } } };
+  core.dispose = () => { for (const l of [engine, drive, amb, sfx, music, life, clk, show]) { try { l.dispose(); } catch (e) { /* ok */ } } };
   core.setRain = (id, preview) => amb.setRain(id, preview);
   core.ready = true;
   return core;

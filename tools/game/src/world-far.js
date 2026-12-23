@@ -2,20 +2,20 @@
 // drifting fog banks over the lowlands, fireflies, falling leaves. All animation runs in the shaders; update() only pushes a few uniforms.
 import * as THREE from "three";
 import { Mesher, createNoise, mulberry32, sstep, lerp, clamp, TAU } from "./world-util.js";
-import { L, riverZ } from "./world-layout.js";
+import { L, riverZ, BOUNDS, GRID } from "./world-layout.js";
 
 const HILL_V = /* glsl */`
 varying float vH; varying vec2 vUv;
 void main() { vH = uv.y; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const HILL_F = /* glsl */`
-uniform vec3 uHaze, uCol; uniform float uMix, uTime; uniform sampler2D uNz;
+uniform vec3 uHaze, uCol; uniform float uMix, uTime, uDay; uniform sampler2D uNz;
 varying float vH; varying vec2 vUv;
 void main() {
   float n = texture2D(uNz, vUv * vec2(6.0, 1.5) + vec2(0.0, 0.1)).r, n2 = texture2D(uNz, vUv * vec2(21.0, 5.0)).g;
   float forest = 0.82 + 0.3 * n + 0.12 * (n2 - 0.5);
   float mist = smoothstep(0.0, 0.62, vH);               // base of the curtain dissolves into haze
   float rim = smoothstep(0.88, 1.0, vH) * 0.1;
-  vec3 c = mix(uHaze, uCol * forest + rim * uHaze, uMix * mist);
+  vec3 c = mix(uHaze, uCol * (1.0 + uDay * 2.4) * forest + rim * uHaze, uMix * mist);
   c = mix(c, uHaze, (1.0 - mist) * 0.85);
   gl_FragColor = vec4(c, 1.0);
 }`;
@@ -28,7 +28,7 @@ export function buildFar(env) {
   const fogCol = () => (ctx.scene.fog && ctx.scene.fog.color ? ctx.scene.fog.color : haze);
 
   // ---------- layered ridges ----------
-  const layers = [[320, 110, 60, 0x0b1a26, 0.78], [430, 150, 80, 0x0d2030, 0.62], [570, 190, 100, 0x10283a, 0.46], [720, 230, 120, 0x143246, 0.32]], hillMats = [];
+  const WS = BOUNDS / 148, layers = [[320 * WS, 110, 60, 0x0b1a26, 0.78], [430 * WS, 150, 80, 0x0d2030, 0.62], [570 * WS, 190, 100, 0x10283a, 0.46], [720 * WS, 230, 120, 0x143246, 0.32]], hillMats = [];
   layers.forEach(([rad, base, amp, col, mix], li) => {
     const seg = 300, pos = [], uvs = [], idx = [], n2 = createNoise(100 + li * 17);
     for (let i = 0; i <= seg; i++) {
@@ -39,7 +39,7 @@ export function buildFar(env) {
     }
     for (let i = 0; i < seg; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx);
-    const m = new THREE.ShaderMaterial({ uniforms: { uHaze: { value: new THREE.Color() }, uCol: { value: new THREE.Color(col) }, uMix: { value: mix }, uTime: sh.U.uTime, uNz: sh.U.uNzA }, vertexShader: HILL_V, fragmentShader: HILL_F, side: THREE.BackSide, fog: false, depthWrite: true });
+    const m = new THREE.ShaderMaterial({ uniforms: { uHaze: { value: new THREE.Color() }, uCol: { value: new THREE.Color(col) }, uMix: { value: mix }, uDay: { value: 0 }, uTime: sh.U.uTime, uNz: sh.U.uNzA }, vertexShader: HILL_V, fragmentShader: HILL_F, side: THREE.BackSide, fog: false, depthWrite: true });
     const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = -5; mesh.name = "far-hills-" + li; addMesh(mesh); hillMats.push(m); disp.push(() => { g.dispose(); m.dispose(); });
   });
 
@@ -58,12 +58,12 @@ export function buildFar(env) {
   const nl = Math.round(90 * Q), lp = new Float32Array(nl * 3), lg = new THREE.PlaneGeometry(1, 1), lm = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false, depthWrite: false });
   const lights = new THREE.InstancedMesh(lg, lm, nl), _m = new THREE.Matrix4(), _c = new THREE.Color();
   for (let i = 0; i < nl; i++) { const a = R(0, TAU), r = R(330, 600), y = R(8, 60) + (i % 7 === 0 ? 40 : 0); _m.compose(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a + Math.PI / 2), new THREE.Vector3(1.8 + R(0, 2.4), 1.8 + R(0, 2.4), 1)); lights.setMatrixAt(i, _m); _c.setRGB(1, 0.62 + R(0, 0.2), 0.25 + R(0, 0.15)).multiplyScalar(2.2 + R(0, 2)); lights.setColorAt(i, _c); }
-  lights.frustumCulled = false; lights.renderOrder = -3; addMesh(lights); disp.push(() => { lg.dispose(); lm.dispose(); lights.dispose(); });
+  lights.frustumCulled = false; lights.renderOrder = -3; addMesh(lights); env.updaters.push(() => lm.color.setScalar(0.05 + 0.95 * sh.U.uLamp.value)); disp.push(() => { lg.dispose(); lm.dispose(); lights.dispose(); });
 
   // ---------- fog banks ----------
   const nf = Math.round(26 * Q), fogGeo = new THREE.PlaneGeometry(1, 1), fa = new Float32Array(nf * 4);
-  for (let i = 0; i < nf; i++) { const a = R(0, TAU), d = Math.sqrt(R(0.05, 1)) * 125; fa[i * 4] = Math.cos(a) * d; fa[i * 4 + 1] = R(1.2, 5); fa[i * 4 + 2] = Math.sin(a) * d; fa[i * 4 + 3] = R(38, 80); }
-  const riverBank = (i) => { const x = R(-140, 140); fa[i * 4] = x; fa[i * 4 + 1] = R(0.6, 2.2); fa[i * 4 + 2] = riverZ(x) + R(-8, 8); fa[i * 4 + 3] = R(40, 70); };
+  for (let i = 0; i < nf; i++) { const a = R(0, TAU), d = Math.sqrt(R(0.05, 1)) * BOUNDS * 0.85; fa[i * 4] = Math.cos(a) * d; fa[i * 4 + 1] = R(1.2, 5); fa[i * 4 + 2] = Math.sin(a) * d; fa[i * 4 + 3] = R(38, 80); }
+  const riverBank = (i) => { const x = R(-GRID.half * 0.88, GRID.half * 0.88); fa[i * 4] = x; fa[i * 4 + 1] = R(0.6, 2.2); fa[i * 4 + 2] = riverZ(x) + R(-8, 8); fa[i * 4 + 3] = R(40, 70); };
   for (let i = 0; i < Math.floor(nf * 0.4); i++) riverBank(i);
   fogGeo.setAttribute("aBank", new THREE.InstancedBufferAttribute(fa, 4));
   const fogMat = new THREE.ShaderMaterial({
@@ -71,7 +71,7 @@ export function buildFar(env) {
     vertexShader: `attribute vec4 aBank; uniform float uTime; varying vec2 vUv; varying float vFade;
       void main() {
         vUv = uv; vec3 c = aBank.xyz; float s = aBank.w;
-        c.x += sin(uTime * 0.05 + aBank.x * 0.1) * 6.0 + uTime * 0.35; c.x = mod(c.x + 160.0, 320.0) - 160.0; c.z += cos(uTime * 0.04 + aBank.z * 0.1) * 5.0; c.y += sin(uTime * 0.2 + aBank.x) * 0.4;
+        c.x += sin(uTime * 0.05 + aBank.x * 0.1) * 6.0 + uTime * 0.35; c.x = mod(c.x + ${GRID.half.toFixed(1)}, ${(GRID.half * 2).toFixed(1)}) - ${GRID.half.toFixed(1)}; c.z += cos(uTime * 0.04 + aBank.z * 0.1) * 5.0; c.y += sin(uTime * 0.2 + aBank.x) * 0.4;
         vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vec3 wp = c + right * position.x * s + vec3(0.0, position.y * s * 0.13, 0.0);
         float dist = distance(cameraPosition, c); vFade = smoothstep(7.0, 26.0, dist) * (1.0 - smoothstep(150.0, 260.0, dist));
@@ -98,13 +98,13 @@ export function buildFar(env) {
   }
   ffGeo.setAttribute("aHome", new THREE.InstancedBufferAttribute(ffa, 4)); ffGeo.setAttribute("aMot", new THREE.InstancedBufferAttribute(ffb, 4));
   const ffMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: sh.U.uTime }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    vertexShader: `attribute vec4 aHome, aMot; uniform float uTime; varying vec2 vUv; varying float vI;
+    uniforms: { uTime: sh.U.uTime, uDay: sh.U.uDay }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    vertexShader: `attribute vec4 aHome, aMot; uniform float uTime, uDay; varying vec2 vUv; varying float vI;
       void main() {
         vUv = position.xy * 2.0; float t = uTime * aMot.w + aHome.w;
         vec3 c = aHome.xyz + vec3(sin(t * 0.7) * aMot.x + sin(t * 1.9) * 0.3, sin(t * 0.9 + 2.0) * aMot.y, cos(t * 0.6) * aMot.z + cos(t * 1.7) * 0.3);
         float blink = pow(max(0.0, sin(uTime * (1.3 + aMot.y) + aHome.w * 3.0)), 6.0);
-        float dist = distance(cameraPosition, c); vI = blink * (1.0 - smoothstep(60.0, 110.0, dist));
+        float dist = distance(cameraPosition, c); vI = blink * (1.0 - smoothstep(60.0, 110.0, dist)) * (1.0 - uDay);
         vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         float s = 0.1 + dist * 0.004;
         gl_Position = projectionMatrix * viewMatrix * vec4(c + (right * position.x + up * position.y) * s * 2.0, 1.0);
@@ -142,7 +142,7 @@ export function buildFar(env) {
   lv.frustumCulled = false; addMesh(lv); disp.push(() => { lvGeo.dispose(); lvMat.dispose(); lv.dispose(); });
 
   env.updaters.push((dt, t) => {
-    const fc = fogCol(); for (const m of hillMats) m.uniforms.uHaze.value.copy(fc);
+    const fc = fogCol(); for (const m of hillMats) { m.uniforms.uHaze.value.copy(fc); if (m.uniforms.uDay) m.uniforms.uDay.value = sh.U.uDay.value; }
     fogMat.uniforms.uCol.value.copy(fc).multiplyScalar(1.5); lvMat.uniforms.uCam.value.copy(ctx.camera.position);
   });
   env.disposers.push(() => { for (const f of disp) f(); });

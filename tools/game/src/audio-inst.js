@@ -106,12 +106,12 @@ export function bansuri(env, dest, t, f, dur, amp, o = {}) {
 }
 
 // ------------------------------------------------------------------------------------------------ sitar pluck (jawari buzz, meend glide)
-export function sitar(env, dest, t, f, dur, amp, o = {}) {
-  const { ac } = env, meend = o.meend || 0, dec = clamp(dur * 1.1 + 0.9, 1.4, 3.4);
+export function sitar(env, dest, t, f, dur, amp, o = {}) {   // o: { pan, meend (semitones of glide in), bright (filter scale, 1 = default), len (decay scale, 1 = default) }
+  const { ac } = env, meend = o.meend || 0, br = o.bright == null ? 1 : o.bright, dec = clamp(dur * 1.1 + 0.9, 1.4, 3.4) * (o.len || 1);
   const os = ac.createOscillator(); os.setPeriodicWave(wave(env, "saw"));
   os.frequency.setValueAtTime(f * Math.pow(2, -meend / 12), t); if (meend) os.frequency.exponentialRampToValueAtTime(f, t + 0.13);
   const drv = G(ac, 1.5), sh = ac.createWaveShaper(); sh.curve = env.curves.buzz;
-  const lp = F(ac, "lowpass", 6200, 3.2); lp.frequency.setValueAtTime(6200, t); lp.frequency.exponentialRampToValueAtTime(1500, t + 0.35); lp.frequency.exponentialRampToValueAtTime(650, t + dec);
+  const lp = F(ac, "lowpass", 6200 * br, 3.2); lp.frequency.setValueAtTime(6200 * br, t); lp.frequency.exponentialRampToValueAtTime(1500 * br, t + 0.35); lp.frequency.exponentialRampToValueAtTime(650 * br, t + dec);
   const g = G(ac, 0), pn = pan(ac, o.pan || 0);
   os.connect(drv); drv.connect(sh); sh.connect(lp); lp.connect(g); g.connect(pn); pn.connect(dest);
   perc(g.gain, t, amp, 0.004, dec); os.start(t); os.stop(t + dec + 0.1);

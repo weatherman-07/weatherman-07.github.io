@@ -65,12 +65,18 @@ export function createCards(ctx, host) {
   fin.innerHTML =
     `<div class="g-fn-bars" aria-hidden="true"><i></i><i></i></div>` +
     `<div class="g-fn-hero"><p class="g-fn-eyebrow" data-fn-eye></p>` +
-    `<h2 class="g-fn-h" id="g-fn-h"><span class="a">the storm</span><span class="b">has passed</span></h2></div>` +
+    `<h2 class="g-fn-h" id="g-fn-h"><span class="a">the storm</span><span class="b">has passed</span></h2><p class="g-fn-clock" data-fn-clock aria-hidden="true"></p></div>` +
     `<div class="g-fn-panel g-hit"><dl class="g-fn-stats" data-stats></dl>` +
     `<div class="g-fn-act"><a class="g-cta primary g-hit" data-index href="/blogs/">back to the blog${ICON.arrow}</a><button type="button" class="g-cta g-hit" data-act="finale-close">keep driving</button></div></div>`;
   root.appendChild(fin);
-  const stats = fin.querySelector("[data-stats]"), idx = fin.querySelector("[data-index]"), eye = fin.querySelector("[data-fn-eye]");
-  let finaleOpen = false;
+  const stats = fin.querySelector("[data-stats]"), idx = fin.querySelector("[data-index]"), eye = fin.querySelector("[data-fn-eye]"), fnClock = fin.querySelector("[data-fn-clock]");
+  let finaleOpen = false, clockLine = "";
+  // the finish also races the world clock to sunrise (ctx.clock.lapsing for ~14 s): show it live, then say the sun is up
+  const updateClockLine = () => {
+    const c = ctx.clock; let t = "";
+    if (c) t = c.lapsing ? `the clock races to sunrise <b>${c.timeString}</b>` : c.daylight > 0.25 ? `the sun is up <b>${c.timeString}</b>` : `<b>${c.timeString}</b>`;
+    if (t !== clockLine) { clockLine = t; fnClock.innerHTML = t; fnClock.classList.toggle("racing", !!(c && c.lapsing)); }
+  };
   const blogIndex = () => {
     const base = (document.body && document.body.dataset && document.body.dataset.base) || "";
     try { const u = new URL((ctx.posts[0] && ctx.posts[0].url) || base + "/blogs/", location.href); return u.pathname.replace(/[^/]*\/?$/, "").replace(/blogs\/.+$/, "blogs/") || base + "/blogs/"; } catch (e) { return base + "/blogs/"; }
@@ -79,13 +85,14 @@ export function createCards(ctx, host) {
 
   function showFinale(st) {
     if (finaleOpen) return;
-    finaleOpen = true;
+    finaleOpen = true; hideCard();                                  // the last writeup's card makes way for the finale
     const n = ctx.zones ? ctx.zones.length : ctx.posts.length, gold = ctx.interactions && ctx.interactions.stats;
     idx.href = blogIndex();
     eye.textContent = `// all ${n} writeup${n === 1 ? "" : "s"} found`;
     const cell = (k, v, u) => `<div><dt>${esc(k)}</dt><dd>${v}${u ? `<small>${esc(u)}</small>` : ""}</dd></div>`;
     stats.innerHTML = cell("writeups", `${n}`, `/ ${n}`) + (gold && gold.total ? cell("gold", `${gold.collected}`, `/ ${gold.total}`) : "") +
       cell("time", clock(st.time)) + cell("distance", (st.dist / 1000).toFixed(st.dist < 10000 ? 2 : 1), "km") + cell("top speed", `${Math.round(st.top)}`, "km/h");
+    clockLine = ""; updateClockLine();
     fin.hidden = false; fin.classList.remove("out", "panel"); void fin.offsetWidth; fin.classList.add("in");
     host.announce(`The storm has passed. All ${n} writeups found. A summary panel is available: press Tab to reach it.`);
     later(() => { if (finaleOpen) fin.classList.add("panel"); }, ctx.calm ? 400 : 3600);
@@ -106,6 +113,7 @@ export function createCards(ctx, host) {
     show: showCard, hide: hideCard, finale: showFinale, closeFinale: hideFinale,
     reset() { seen.clear(); hideCard(); hideFinale(); },
     update(dt) {
+      if (finaleOpen) updateClockLine();
       if (!visible || hold || ctx.paused) return;
       shownFor += dt;
       timer.style.transform = `scaleX(${Math.max(0, 1 - shownFor / limit).toFixed(4)})`;

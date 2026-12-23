@@ -2,7 +2,7 @@
 // Everything is InstancedMesh with baked vertex-colour gradients + per-instance tint and a shader wind sway. Trunks get Rapier colliders.
 import * as THREE from "three";
 import { Mesher, finish, createNoise, mulberry32, sstep, lerp, clamp, TAU } from "./world-util.js";
-import { L, ZONES, WL, ARENA } from "./world-layout.js";
+import { L, ZONES, WL, BOUNDS, GRID } from "./world-layout.js";
 
 const hexC = (h) => new THREE.Color(h);
 
@@ -10,7 +10,7 @@ export function makeFoliageMaterial(sh, o = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: o.rough || 0.62, metalness: 0, side: o.side || THREE.FrontSide, envMapIntensity: 0.7 });
   const sway = o.sway == null ? 1 : o.sway;
   m.onBeforeCompile = (s) => {
-    s.uniforms.uTime = sh.U.uTime; s.uniforms.uSway = { value: sway };
+    s.uniforms.uTime = sh.U.uTime; s.uniforms.uDay = sh.U.uDay; s.uniforms.uSway = { value: sway };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime, uSway;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
       #ifdef USE_INSTANCING
@@ -22,8 +22,8 @@ export function makeFoliageMaterial(sh, o = {}) {
       float amp_ = uSway * hh_ * ${o.amp || "0.035"};
       transformed.x += sin(uTime * 1.25 + ph_ + position.y * 0.4) * amp_ + sin(uTime * 2.9 + ph_ * 2.0) * amp_ * 0.35;
       transformed.z += cos(uTime * 1.05 + ph_ * 1.3 + position.y * 0.3) * amp_ * 0.8;`);
-    s.fragmentShader = s.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-      totalEmissiveRadiance += diffuseColor.rgb * ${o.lift || "0.05"};`);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uDay;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      totalEmissiveRadiance += diffuseColor.rgb * ${o.lift || "0.05"} * (1.0 - 0.75 * uDay);`);
   };
   m.customProgramCacheKey = () => "wfoliage" + (o.key || "");
   return m;
@@ -125,10 +125,7 @@ export function buildFoliage(env) {
     return { cells, get count() { let n = 0; for (const c of cells) n += c.count; return n; }, pick(x, z) { const i = clamp(Math.floor((z + 165) / 110), 0, NC - 1), j = clamp(Math.floor((x + 165) / 110), 0, NC - 1); return cells[i * NC + j]; } };
   };
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
-  let hidden = false;                                               // set while scattering something too close to the arena
-  const inArena = (x, z, pad = 0) => Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + pad;
   const add = (mesh0, x, y, z, sx, sy, sz, ry, color, rx = 0, rz = 0) => {
-    if (hidden || inArena(x, z)) return true;
     const mesh = mesh0.cells ? mesh0.pick(x, z) : mesh0;
     if (mesh.count >= mesh.instanceMatrix.count) return false;
     _e.set(rx, ry, rz, "YXZ"); _q.setFromEuler(_e); _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz)); mesh.setMatrixAt(mesh.count, _m);
@@ -146,7 +143,7 @@ export function buildFoliage(env) {
   const colTree = (x, y, z, r, h, kind = "wood") => { env.colliders.push(ctx.physics.addStatic(ctx.RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z), kind)); };
   const corridor = (x, z) => Math.abs(x) < 13 && z > -44 && z < 125;
   const free = (x, z, r, o = {}) => {
-    const Rr = Math.hypot(x, z); if (Rr > (o.maxR || 126)) return false;
+    const Rr = Math.hypot(x, z); if (Rr > (o.maxR || BOUNDS * 0.85)) return false;
     if (corridor(x, z) && !o.corr) return false;
     const y = H(x, z); if (y < (o.minY == null ? 0.9 : o.minY)) return false;
     if (S.slopeAt(x, z) > (o.slope == null ? 0.42 : o.slope)) return false;
@@ -159,7 +156,7 @@ export function buildFoliage(env) {
   const spots = (n, r, o = {}) => {
     const out = []; let tries = 0;
     while (out.length < n && tries++ < n * 40) {
-      const a = rnd() * TAU, d = Math.sqrt(rnd()) * (o.maxR || 126), x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const a = rnd() * TAU, d = Math.sqrt(rnd()) * (o.maxR || BOUNDS * 0.85), x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (o.density && noise.fbm(x * o.density, z * o.density, 2) < (o.thr == null ? -0.05 : o.thr)) continue;
       if (free(x, z, r, o)) out.push([x, z]);
     }
@@ -170,21 +167,19 @@ export function buildFoliage(env) {
   const nTrees = Math.round(82 * Q);
   for (const [x, z] of spots(nTrees, 3.0, { density: 0.02, thr: -0.12 })) {
     const y = H(x, z), s = R(0.75, 1.25), th = 6 + 5 * s, ry = rnd() * TAU;
-    hidden = inArena(x, z, 4);
     add(trunks, x, y - 0.3, z, s * R(0.8, 1.1), th / 10 * R(0.9, 1.15), s * R(0.8, 1.1), ry, null);
-    if (!hidden) colTree(x, y, z, 0.7 * s, th);
+    colTree(x, y, z, 0.7 * s, th);
     const nb = 5 + ((rnd() * 3) | 0);
     for (let k = 0; k < nb; k++) { const a = rnd() * TAU, d = rnd() * 3.2 * s, rr = R(2.6, 4.2) * s; add(canopy, x + Math.cos(a) * d, y + th + R(-1.5, 2.2) * s, z + Math.sin(a) * d, rr, rr * R(0.75, 1.0), rr, rnd() * 6, GREENS[(rnd() * GREENS.length) | 0]); }
     if (rnd() < 0.5) for (let k = 0; k < 2; k++) add(canopy, x + R(-3, 3), y + th * 0.55, z + R(-3, 3), 2.2, 1.7, 2.2, rnd() * 6, GREENS[(rnd() * GREENS.length) | 0]);
   }
-  hidden = false;
   // ---------- palms ----------
-  for (const [x, z] of spots(nPalm, 1.2, { density: 0.03, thr: -0.2 })) { const y = H(x, z), s = R(0.8, 1.3); hidden = inArena(x, z, 4); add(palms, x, y - 0.1, z, s, s * R(0.9, 1.2), s, rnd() * TAU, [0xd8e8c0, 0xffffff, 0xc8dca8][(rnd() * 3) | 0]); if (!hidden) colTree(x, y, z, 0.4 * s, 7); hidden = false; }
+  for (const [x, z] of spots(nPalm, 1.2, { density: 0.03, thr: -0.2 })) { const y = H(x, z), s = R(0.8, 1.3); add(palms, x, y - 0.1, z, s, s * R(0.9, 1.2), s, rnd() * TAU, [0xd8e8c0, 0xffffff, 0xc8dca8][(rnd() * 3) | 0]); colTree(x, y, z, 0.4 * s, 7); }
   // ---------- bamboo groves ----------
   const groves = [[96, -14], [112, -30], [84, -46], [108, -48], [-42, 60], [-64, 70], [58, 100], [30, 104]];
   for (let g = 0; g < groves.length; g++) {
     const [gx, gz] = groves[g]; let placed = 0;
-    for (let t = 0; t < 60 && placed < Math.max(2, Math.round(nBam / groves.length)); t++) { const x = gx + R(-9, 9), z = gz + R(-9, 9); if (!free(x, z, 1.8)) continue; const y = H(x, z), s = R(0.85, 1.2); hidden = inArena(x, z, 5); add(bamboo, x, y - 0.1, z, s, s * R(0.9, 1.15), s, rnd() * TAU, [0xd0e0a0, 0xffffff, 0xb8d890][(rnd() * 3) | 0]); if (!hidden) colTree(x, y, z, 1.4 * s, 10, "wood"); hidden = false; placed++; }
+    for (let t = 0; t < 60 && placed < Math.max(2, Math.round(nBam / groves.length)); t++) { const x = gx + R(-9, 9), z = gz + R(-9, 9); if (!free(x, z, 1.8)) continue; const y = H(x, z), s = R(0.85, 1.2); add(bamboo, x, y - 0.1, z, s, s * R(0.9, 1.15), s, rnd() * TAU, [0xd0e0a0, 0xffffff, 0xb8d890][(rnd() * 3) | 0]); colTree(x, y, z, 1.4 * s, 10, "wood"); placed++; }
   }
   // ---------- shrubs ----------
   for (const [x, z] of spots(nShrub, 1.0, { density: 0.04, thr: -0.25, slope: 0.6 })) { const y = H(x, z), s = R(0.9, 2.0); add(canopy, x, y + s * 0.5, z, s * 1.4, s * 0.9, s * 1.4, rnd() * 6, GREENS[(rnd() * GREENS.length) | 0]); }
@@ -192,7 +187,7 @@ export function buildFoliage(env) {
   const rimN = Math.round(620 * Q);
   let placedRim = 0, tries = 0;
   while (placedRim < rimN && tries++ < rimN * 10) {
-    const a = rnd() * TAU, d = R(100, 160), x = Math.cos(a) * d, z = Math.sin(a) * d; if (Math.abs(x) > 158 || Math.abs(z) > 158) continue;
+    const a = rnd() * TAU, d = R(BOUNDS * 0.68, BOUNDS * 1.08), x = Math.cos(a) * d, z = Math.sin(a) * d; if (Math.abs(x) > GRID.half - 2 || Math.abs(z) > GRID.half - 2) continue;
     if (S.roadEdge(x, z) < 6) continue; const y = H(x, z); if (y < 2.5) continue;
     if (S.slopeAt(x, z) > 1.9) continue;
     if (d < 124) { let bad = false; for (const k of keepOut) if (Math.hypot(x - k.x, z - k.z) < k.r + 5) { bad = true; break; } if (bad) continue; if (corridor(x, z)) continue; }
@@ -204,7 +199,7 @@ export function buildFoliage(env) {
   // ---------- ferns + grass tufts ----------
   for (const [x, z] of spots(nFern, 0.6, { density: 0.05, thr: -0.2, slope: 0.6, road: 0.2, corr: true })) { const s = R(0.8, 1.7); add(ferns, x, H(x, z) - 0.05, z, s, s * R(0.8, 1.2), s, rnd() * TAU, [0xb0e090, 0xffffff, 0x98d080][(rnd() * 3) | 0]); }
   for (let k = 0, n = 0; n < nGrass && k < nGrass * 6; k++) {
-    const a = rnd() * TAU, d = Math.sqrt(rnd()) * 138, x = Math.cos(a) * d, z = Math.sin(a) * d, y = H(x, z);
+    const a = rnd() * TAU, d = Math.sqrt(rnd()) * BOUNDS * 0.93, x = Math.cos(a) * d, z = Math.sin(a) * d, y = H(x, z);
     if (y < 0.7 || S.slopeAt(x, z) > 0.7 || S.paveAt(x, z) > 0.1 || S.roadEdge(x, z) < 0.4) continue;
     let bad = false; for (const kk of keepOut) if (Math.hypot(x - kk.x, z - kk.z) < kk.r * 0.8) { bad = true; break; } if (bad) continue;
     const dense = noise.fbm(x * 0.05 + 4, z * 0.05, 2); if (dense < -0.25 && rnd() < 0.8) continue;
@@ -214,7 +209,7 @@ export function buildFoliage(env) {
   for (const [x, z] of spots(nRock, 1.4, { slope: 0.8, road: 2.4, density: 0.03, thr: -0.3 })) {
     const i = (rnd() * 3) | 0, s = Math.pow(rnd(), 1.8) * 2.4 + 0.45, y = H(x, z);
     add(rocks[i], x, y + s * 0.2, z, s * R(0.9, 1.4), s * R(0.7, 1.1), s * R(0.9, 1.4), rnd() * TAU, [0xffffff, 0xe8e0d0, 0xd8e0d0][(rnd() * 3) | 0], R(-0.2, 0.2), R(-0.2, 0.2));
-    if (s > 0.95 && !inArena(x, z)) env.colliders.push(ctx.physics.addStatic(ctx.RAPIER.ColliderDesc.ball(s * 0.82).setTranslation(x, y + s * 0.15, z), "stone"));
+    if (s > 0.95) env.colliders.push(ctx.physics.addStatic(ctx.RAPIER.ColliderDesc.ball(s * 0.82).setTranslation(x, y + s * 0.15, z), "stone"));
   }
   refresh();
   return { Q, sets, free, spots, add, canopy, canopyLo, geos, matSway, matStill, matGrass, colTree, refresh };

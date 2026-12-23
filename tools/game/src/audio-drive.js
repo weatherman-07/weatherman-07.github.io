@@ -57,7 +57,7 @@ export function createDrive(env) {
     update(now, dt, S) {
       const M = env.mute || {}, sp = S.speedMs, sf = clamp(sp / 22, 0, 1.5), act = S.engineOn ? 1 : 0, tyres = M.tyres ? 0 : 1, wnd = M.wind ? 0 : 1, sq = M.squeal ? 0 : 1;
       gS += ((S.grounded ? 1 : 0) - gS) * (1 - Math.exp(-dt / (S.grounded ? 0.05 : 0.15)));
-      const wetK = 0.55 + 0.45 * S.storm, water = S.inWater ? 1 : 0, gr = gS * act * tyres;
+      const wetK = 0.55 + 0.45 * (S.wet == null ? S.storm : S.wet), water = S.inWater ? 1 : 0, gr = gS * act * tyres;
       glide(hissG.gain, 0.07 * TYRE_GAIN * Math.pow(sf, 1.15) * gr * (1 - 0.6 * water) * wetK, now, 0.06);
       glide(hissBP.frequency, 1500 + 2800 * sf, now, 0.1);
       glide(sizG.gain, 0.022 * TYRE_GAIN * Math.pow(sf, 1.6) * gr * wetK * (1 - water), now, 0.06);

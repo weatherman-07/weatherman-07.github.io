@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { createMathuraProps } from "./arena-mathura-props.js";
 import * as story from "./arena-mathura-story.js";
+import { ACTOR_K } from "./arena-actors.js";
 
 const PI = Math.PI, TAU = PI * 2;
 
@@ -28,11 +29,10 @@ export function createMathura(E) {
   const { V, put, rand, pick, sfx, say, call, shot } = E;
   for (const a of c.list) a.size = a.scale;
 
-  // ---- scenery that only this match shows
+  // ---- scenery that only this match shows: Kamsa's dais is part of the stage (always drawn), the elephant comes and goes with the simulation
   const set = new THREE.Group(); set.name = "mathura"; E.root.add(set);
-  const dais = props.dais(story.DAIS); dais.position.set(E.C.x, E.FY, E.C.z + story.DAIS_Z);
-  const dress = props.dressing(E.FY); dress.position.set(E.C.x, 0, E.C.z);
-  const elephant = props.elephant(); elephant.scale.setScalar(1.15); set.add(dais, dress, elephant);
+  const dais = props.dais(story.DAIS); dais.position.set(E.C.x, E.FY, E.C.z + story.DAIS_Z); E.staticRoot.add(dais);
+  const elephant = props.elephant(); elephant.scale.setScalar(1.15); set.add(elephant);
   set.visible = false;
   // the camera treats the elephant as one more (very large) person
   const gaj = { x: 0, y: E.FY, z: 0, rx: 0, rz: 0, yaw: 0, scale: 2.6, hidden: false };
@@ -50,7 +50,7 @@ export function createMathura(E) {
     glimpse(on) {
       const v = E.cast.vishnu, k = c.krishna;
       if (!on) { if (!v.hidden) E.fx.flash(E.chest(v), 0xffffff, 3, 0.5); E.hovering.delete(v); E.hide(v); E.halo.visible = false; return; }
-      E.upright(v); put(v, k.rx, k.rz - 2.6, 2.4); v.yaw = PI; v.pose = "vishnu"; v.scale = 4.2; v.sm = null; E.unhide(v); E.halo.visible = true; E.halo.scale.setScalar(2.6); E.hovering.set(v, E.FY + 2.4);
+      E.upright(v); put(v, k.rx, k.rz - 2.6, 2.4); v.yaw = PI; v.pose = "vishnu"; v.scale = 4.2 * ACTOR_K; v.sm = null; E.unhide(v); E.halo.visible = true; E.halo.scale.setScalar(2.6); E.hovering.set(v, E.FY + 2.4);
     },
     discus(who, u = 0) {
       if (!who) { for (const d of discs.values()) E.root.remove(d); discs.clear(); return; }
@@ -273,6 +273,6 @@ export function createMathura(E) {
       E.stopFight(); yield* E.scene("finisher", story.finisher(E, M));
       yield* E.scene("ending-mathura", story.epilogue(E, M));
     },
-    dispose() { props.dispose(); soul.geometry.dispose(); soul.material.dispose(); },
+    dispose() { E.staticRoot.remove(dais); props.dispose(); soul.geometry.dispose(); soul.material.dispose(); },
   });
 }

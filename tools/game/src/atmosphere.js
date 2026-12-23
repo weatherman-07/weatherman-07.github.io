@@ -1,7 +1,11 @@
-// Atmosphere (agent D): owns the whole look. Renderer setup (ACES, sRGB, soft shadows from ONE moon/sun light that follows the
-// vehicle with texel snapping), procedural sky dome + PMREM environment, height fog tinted by the sky, hemisphere fill, lamps with a
-// pooled set of real point lights, rain, lightning, post chain, the stormy-night -> golden-dawn morph and adaptive quality.
-// Parts live in atmo-*.js: sky, lamps, rain, lightning, post, chunks (global fog/shadow shader patches).
+// Atmosphere (agent D): owns the whole look, derived every frame from the world clock (ctx.clock: hour, smoothed weather, sun/moon).
+//   atmo-look      per-time-of-day palettes (midnight ... night) blended by hour, then bent by the weather
+//   atmo-sky       procedural dome: gradient, stars, moon, sun, clouds, lightning flash (also rendered into the PMREM environment)
+//   atmo-lamps     hundreds of lamps (glow sprites) + a pool of real point lights; everything scaled by clock.lampLevel
+//   atmo-rain      streaks / ripples / roof sparks      atmo-lightning  bolts + flash      atmo-birds  day birds
+//   atmo-post      bloom + grade + FXAA/MSAA           atmo-chunks     global fog / shadow / IBL shader patches
+// One shadow-casting light follows the vehicle: the sun by day, the moon by night, crossfaded through twilight without pops.
+// Every derived value is eased towards its target, so jumping the clock or changing the weather morphs instead of popping.
 import * as THREE from "three";
 import { createSky } from "./atmo-sky.js";
 import { createLamps } from "./atmo-lamps.js";
@@ -10,41 +14,18 @@ import { createLightning } from "./atmo-lightning.js";
 import { createPost } from "./atmo-post.js";
 import { createBirds } from "./atmo-birds.js";
 import { installChunks, uninstallChunks } from "./atmo-chunks.js";
+import { createLook, blank, COLS, NUMS, clamp, lerp, sstep } from "./atmo-look.js";
 
 const MAX_LIGHTS = 8;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const lerp = (a, b, t) => a + (b - a) * t;
-const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// ---- palettes: stormy night -> clearing twilight -> golden-pink dawn (sRGB hex, converted to linear by THREE.Color)
-const COLS = ["zenith", "mid", "horizon", "ground", "glow", "cloudDark", "cloudLit", "key", "hemiSky", "hemiGround", "sun", "rainAmb", "shadowTint", "highTint"];
-const NUMS = ["keyI", "hemiI", "fogD", "cover", "exposure", "bloom", "vig", "grain", "sat", "con", "wind", "lift"];
-const mkKey = (o) => { const k = {}; for (const n of COLS) k[n] = Array.isArray(o[n]) ? new THREE.Color().setRGB(o[n][0], o[n][1], o[n][2]) : new THREE.Color(o[n]); for (const n of NUMS) k[n] = o[n]; return k; };
-const NIGHT = mkKey({
-  zenith: 0x060a22, mid: 0x0f2248, horizon: 0x1b4352, ground: 0x070c10, glow: 0x3c1e0a, cloudDark: 0x090f1e, cloudLit: 0x2a3b5c,
-  key: 0x8fa6d6, hemiSky: 0x5a78b8, hemiGround: 0x1c2420, sun: 0xffb070, rainAmb: [0.17, 0.22, 0.32], shadowTint: [0.84, 1.0, 1.1], highTint: [1.12, 1.0, 0.84],
-  keyI: 3.0, hemiI: 1.05, fogD: 0.0092, cover: 0.62, exposure: 1.0, bloom: 0.55, vig: 0.5, grain: 0.03, sat: 1.12, con: 0.32, wind: 0.016, lift: 0.006,
-});
-const TWILIGHT = mkKey({
-  zenith: 0x131c44, mid: 0x3a4670, horizon: 0x8f7488, ground: 0x15161c, glow: 0x7a3d22, cloudDark: 0x2a2d48, cloudLit: 0x8a7390,
-  key: 0xb2a2cc, hemiSky: 0x6a6a96, hemiGround: 0x241f24, sun: 0xffb070, rainAmb: [0.3, 0.3, 0.38], shadowTint: [0.92, 0.98, 1.08], highTint: [1.1, 1.0, 0.86],
-  keyI: 2.9, hemiI: 1.1, fogD: 0.0078, cover: 0.52, exposure: 1.05, bloom: 0.55, vig: 0.48, grain: 0.028, sat: 1.12, con: 0.3, wind: 0.012, lift: 0.006,
-});
-const DAWN = mkKey({
-  zenith: 0x34478f, mid: 0xd98aa6, horizon: 0xffbf86, ground: 0x3a2c22, glow: 0xff9d52, cloudDark: 0x7b5578, cloudLit: 0xffc7a0,
-  key: 0xffc58f, hemiSky: 0x8c9cd0, hemiGround: 0x5a4632, sun: 0xffc890, rainAmb: [0.55, 0.45, 0.4], shadowTint: [0.95, 0.93, 1.08], highTint: [1.1, 1.0, 0.88],
-  keyI: 4.0, hemiI: 1.0, fogD: 0.0062, cover: 0.42, exposure: 1.08, bloom: 0.5, vig: 0.4, grain: 0.02, sat: 1.2, con: 0.26, wind: 0.008, lift: 0.004,
-});
-const mixKey = (out, A, B, t) => { for (const n of COLS) out[n].copy(A[n]).lerp(B[n], t); for (const n of NUMS) out[n] = lerp(A[n], B[n], t); return out; };
-
-// ---- quality ladder: index 0 is best. pr multiplies the base pixel ratio
+// ---- quality ladder: index 0 is best. pr multiplies the base pixel ratio; env = minimum seconds between environment-map rebuilds
 const TIERS = [
-  { level: "high", pr: 1.0, bloom: true, bloomScale: 0.5, fxaa: true, msaa: true, shadow: 2048, every: 1, rain: 1.0, rip: 1.0, lights: 8, clouds: 5, lens: true, mist: 1.0 },
-  { level: "high", pr: 0.8, bloom: true, bloomScale: 0.5, fxaa: true, msaa: false, shadow: 2048, every: 1, rain: 0.9, rip: 0.9, lights: 8, clouds: 5, lens: true, mist: 1.0 },
-  { level: "medium", pr: 0.85, bloom: true, bloomScale: 0.4, fxaa: true, msaa: false, shadow: 1536, every: 1, rain: 0.7, rip: 0.6, lights: 6, clouds: 4, lens: false, mist: 0.8 },
-  { level: "medium", pr: 0.7, bloom: true, bloomScale: 0.33, fxaa: true, msaa: false, shadow: 1024, every: 1, rain: 0.55, rip: 0.5, lights: 5, clouds: 4, lens: false, mist: 0.7 },
-  { level: "low", pr: 0.65, bloom: false, bloomScale: 0.25, fxaa: false, msaa: false, shadow: 1024, every: 2, rain: 0.4, rip: 0.3, lights: 4, clouds: 3, lens: false, mist: 0.5 },
-  { level: "low", pr: 0.5, bloom: false, bloomScale: 0.25, fxaa: false, msaa: false, shadow: 512, every: 2, rain: 0.3, rip: 0.2, lights: 3, clouds: 3, lens: false, mist: 0.3 },
+  { level: "high", pr: 1.0, bloom: true, bloomScale: 0.5, fxaa: true, msaa: true, shadow: 2048, every: 1, rain: 1.0, rip: 1.0, lights: 8, clouds: 5, lens: true, mist: 1.0, env: 0.9 },
+  { level: "high", pr: 0.8, bloom: true, bloomScale: 0.5, fxaa: true, msaa: false, shadow: 2048, every: 1, rain: 0.9, rip: 0.9, lights: 8, clouds: 5, lens: true, mist: 1.0, env: 1.1 },
+  { level: "medium", pr: 0.85, bloom: true, bloomScale: 0.4, fxaa: true, msaa: false, shadow: 1536, every: 1, rain: 0.7, rip: 0.6, lights: 6, clouds: 4, lens: false, mist: 0.8, env: 1.6 },
+  { level: "medium", pr: 0.7, bloom: true, bloomScale: 0.33, fxaa: true, msaa: false, shadow: 1024, every: 1, rain: 0.55, rip: 0.5, lights: 5, clouds: 4, lens: false, mist: 0.7, env: 2.2 },
+  { level: "low", pr: 0.65, bloom: false, bloomScale: 0.25, fxaa: false, msaa: false, shadow: 1024, every: 2, rain: 0.4, rip: 0.3, lights: 4, clouds: 3, lens: false, mist: 0.5, env: 3.5 },
+  { level: "low", pr: 0.5, bloom: false, bloomScale: 0.25, fxaa: false, msaa: false, shadow: 512, every: 2, rain: 0.3, rip: 0.2, lights: 3, clouds: 3, lens: false, mist: 0.3, env: 5 },
 ];
 const LEVEL_TIER = { high: 0, medium: 2, low: 4 };
 
@@ -59,33 +40,63 @@ export function createAtmosphere(ctx) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const chunks = installChunks();
 
-  // ---------------------------------------------------------------- state
-  // storm: rain/thunder intensity, clearing: 0 storm -> 1 dawn, flash: lightning level, wind 0..1 (gusts), shelter 0..1 (a roof is overhead: rain thins out)
-  const state = { storm: 1, clearing: 0, flash: 0, wind: 0, shelter: 0 };
-  let T = 0, clearTarget = 0, clearFirst = true;
-  const P = mkKey({ ...Object.fromEntries(COLS.map((n) => [n, 0])), ...Object.fromEntries(NUMS.map((n) => [n, 0])) });   // current (blended) palette
-  const Ptmp = mkKey({ ...Object.fromEntries(COLS.map((n) => [n, 0])), ...Object.fromEntries(NUMS.map((n) => [n, 0])) });
+  // ---------------------------------------------------------------- the clock (a frozen 22:30 storm if the integrator did not provide one)
+  const fbClock = (() => {
+    const th = (2 * Math.PI * (22.5 - 6)) / 24, e = Math.sin(th);
+    return { hour: 22.5, sunDir: V3(Math.cos(th) * 0.92, e, -0.38).normalize(), moonDir: V3(-Math.cos(th) * 0.92 + 0.15, -e, 0.38).normalize(),
+      daylight: 0, twilight: 0, night: 1, overcast: 1, lampLevel: 1, rain: 1, cloud: 1, fog: 0.3, lightning: 1, wind: 0.9 };
+  })();
+  const getClock = () => ctx.clock || fbClock;
 
-  // directions (unit vectors pointing from the scene toward the body)
-  const dirFrom = (ax, az, el, out) => { const e = (el * Math.PI) / 180, l = Math.hypot(ax, az); return out.set((ax / l) * Math.cos(e), Math.sin(e), (az / l) * Math.cos(e)); };
-  const MOON_AZ = [-0.55, -0.83], KEY_AZ = [-0.88, -0.47], SUN_AZ = [0.45, -0.89];
-  // the visible moon sits front-left; its light comes a little more from the side and higher, so faces toward the camera still read
-  const moonVis = dirFrom(MOON_AZ[0], MOON_AZ[1], 21, V3()), moonLight = dirFrom(KEY_AZ[0], KEY_AZ[1], 50, V3());
-  const sunVis = V3(), sunLight = V3(), lightDir = V3(), scatterDir = V3(), moonCol = C(0xa9c0f0);
-  const flashCol = C(0xaec4ff);
+  // storm: rain/thunder amount (= clock.rain), clearing: bright and calm (= daylight * (1 - rain)), flash: lightning level,
+  // wind: clock.wind, shelter 0..1 (a roof is overhead: rain thins out)
+  const state = { storm: 0, clearing: 0, flash: 0, wind: 0, shelter: 0 };
+  let T = 0, flashVis = 0;
+
+  // ---------------------------------------------------------------- look: target palette + eased current palette
+  const look = createLook(), P = blank(), Pt = blank();
+  let coverS = 0.6;
+  const sunD = V3(0, 1, 0), moonD = V3(0, -1, 0), visSun = V3(), visMoon = V3(), Ls = V3(), Lm = V3(), lightDir = V3(0, 1, 0), scatterDir = V3();
+  const keyCol = new THREE.Color(), moonCol = C(0xa9c0f0), flashCol = C(0xaec4ff), tmpC = new THREE.Color();
+  // light direction with a minimum elevation (a sun/moon at the horizon would give endless, acne-prone shadows)
+  const liftDir = (d, minY, out) => { out.copy(d); if (d.y < minY) { const s = Math.sqrt(1 - minY * minY) / (Math.hypot(d.x, d.z) || 1); out.set(d.x * s, minY, d.z * s); } return out; };
+  // visible bodies hug the sky a little lower than the light (so they show up in the third-person view); azimuth is untouched
+  const compress = (d, out) => { const el = Math.asin(clamp(d.y, -1, 1)), el2 = el > 0.52 ? 0.52 + (el - 0.52) * 0.45 : el, ch = Math.cos(el2) / (Math.hypot(d.x, d.z) || 1); return out.set(d.x * ch, Math.sin(el2), d.z * ch); };
 
   // ---------------------------------------------------------------- sky, fog, env
   const sky = createSky(ctx); scene.add(sky.mesh);
-  const fog = new THREE.FogExp2(0x1b4352, P.fogD || 0.0105); scene.fog = fog;
+  const fog = new THREE.FogExp2(0x1b4352, 0.0105); scene.fog = fog;
   renderer.setClearColor(0x1b4352, 1);
-  const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, envC = -1, envFlashed = false, envClock = 0;
-  const regenEnv = () => {
-    const old = envRT; envRT = pmrem.fromScene(sky.envScene, 0, 0.1, 100); scene.environment = envRT.texture; if (old) old.dispose(); envClock = 0;
+  // environment: the sky dome is rendered into a small half-float cube (128 px faces) and convolved into ONE reused PMREM target (no allocations,
+  // the material bindings never change). The two steps run on consecutive frames; between rebuilds a shared per-channel gain tracks the sky's
+  // average colour and brightness, so the ambient light follows the clock smoothly and a rebuild only has to fix the structure (sun/moon/glow).
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false }), cubeCam = new THREE.CubeCamera(0.1, 100, cubeRT);
+  let envRT = null, envJob = 0, envClock = 0;
+  const SIG = 21, sigNow = new Float32Array(SIG), sigBuilt = new Float32Array(SIG), sigPend = new Float32Array(SIG);
+  const avgNow = new THREE.Color(), avgBuilt = new THREE.Color(1, 1, 1), avgPend = new THREE.Color(1, 1, 1);
+  let uSunVisV = 0, uMoonVisV = 0, hzB = 1;
+  // average sky colour (per channel): gradient + clouds
+  const skyAvg = (out) => {
+    const cv = coverS, k = 1 - 0.55 * cv;
+    out.setRGB(
+      (0.28 * P.zenith.r + 0.34 * P.mid.r + 0.38 * P.horizon.r * hzB) * k + (0.65 * P.cloudLit.r + 0.35 * P.cloudDark.r) * 0.55 * cv + 0.02,
+      (0.28 * P.zenith.g + 0.34 * P.mid.g + 0.38 * P.horizon.g * hzB) * k + (0.65 * P.cloudLit.g + 0.35 * P.cloudDark.g) * 0.55 * cv + 0.02,
+      (0.28 * P.zenith.b + 0.34 * P.mid.b + 0.38 * P.horizon.b * hzB) * k + (0.65 * P.cloudLit.b + 0.35 * P.cloudDark.b) * 0.55 * cv + 0.02);
+    return out;
   };
+  const signature = (o) => {
+    let i = 0; const put = (c, m) => { o[i++] = c.r * m; o[i++] = c.g * m; o[i++] = c.b * m; };
+    put(P.zenith, 0.5); put(P.mid, 0.5); put(P.horizon, 0.5 * hzB); put(P.glow, 0.5 * P.glowAmt);
+    o[i++] = visSun.x * uSunVisV; o[i++] = visSun.y * uSunVisV; o[i++] = visSun.z * uSunVisV; o[i++] = visMoon.x * uMoonVisV; o[i++] = visMoon.y * uMoonVisV; o[i++] = visMoon.z * uMoonVisV;
+    o[i++] = coverS; o[i++] = uSunVisV; o[i++] = uMoonVisV;
+  };
+  const envStart = () => { cubeCam.update(renderer, sky.envScene); signature(sigPend); skyAvg(avgPend); envJob = 1; envClock = 0; };       // frame N: draw the sky into the cube
+  const envFinish = () => { envRT = pmrem.fromCubemap(cubeRT.texture, envRT); scene.environment = envRT.texture; sigBuilt.set(sigPend); avgBuilt.copy(avgPend); envJob = 0; };   // frame N+1: convolve
 
   // ---------------------------------------------------------------- lights
-  const hemi = new THREE.HemisphereLight(0x38517f, 0x141a18, 0.9); hemi.name = "hemi"; scene.add(hemi);
-  const key = new THREE.DirectionalLight(0x8fa6d6, 2.8); key.name = "key-light"; key.castShadow = true;
+  const hemi = new THREE.HemisphereLight(0x5a78b8, 0x1c2420, 1.0); hemi.name = "hemi"; scene.add(hemi);
+  const key = new THREE.DirectionalLight(0x8fa6d6, 3.0); key.name = "key-light"; key.castShadow = true;
   const SH = 35;
   key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.05; key.shadow.radius = 2.2;
   Object.assign(key.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 4, far: 280 }); key.shadow.camera.updateProjectionMatrix();
@@ -98,7 +109,7 @@ export function createAtmosphere(ctx) {
   try { post = createPost(ctx); } catch (e) { console.error("atmosphere: post-processing unavailable, falling back to direct rendering", e); post = null; }
 
   // ---------------------------------------------------------------- quality
-  let tier = 0, basePR = ctx.quality.pixelRatio || 1, appliedPR = ctx.quality.pixelRatio || 1, shadowEvery = 1, shadowFrame = 0, mistQ = 1, lensOn = true;
+  let tier = 0, basePR = ctx.quality.pixelRatio || 1, appliedPR = ctx.quality.pixelRatio || 1, shadowEvery = 1, shadowFrame = 0, mistQ = 1, lensOn = true, envGap = 0.9;
   const size0 = renderer.getSize(new THREE.Vector2()); let W = size0.x || innerWidth, H = size0.y || innerHeight;
   const applyPixelRatio = () => {
     const pr = clamp(basePR * TIERS[tier].pr, 0.5, 3);
@@ -117,7 +128,7 @@ export function createAtmosphere(ctx) {
     const pr = applyPixelRatio();
     if (post) post.setOptions({ bloom: Q.bloom, bloomScale: Q.bloomScale, fxaa: Q.fxaa, msaa: Q.msaa && pr <= 1.3 && !ctx.touch, lens: Q.lens });
     setShadowSize(Q.shadow); shadowEvery = Q.every;
-    rain.setQuality(Q.rain, Q.rip); lampSys.setActiveLights(Q.lights); sky.setCloudQuality(Q.clouds); mistQ = Q.mist; lensOn = Q.lens;
+    rain.setQuality(Q.rain, Q.rip); lampSys.setActiveLights(Q.lights); sky.setCloudQuality(Q.clouds); mistQ = Q.mist; lensOn = Q.lens; envGap = Q.env;
   }
   // adaptive quality: rolling frame time; step down after sustained slowness, cautiously back up when there is lots of headroom.
   // If two steps in a row do not make frames any faster, the bottleneck is not rendering (CPU, vsync throttle): restore and stop.
@@ -149,11 +160,10 @@ export function createAtmosphere(ctx) {
   // ---------------------------------------------------------------- per-frame
   const rayO = { x: 0, y: 0, z: 0 }, UPDIR = { x: 0, y: 1, z: 0 };
   let shelterClock = 0, shelterTarget = 0;
-  const envOpts = {}, rainOpts = {}, tune = { rainAlpha: 1, rainAmb: 1, horizon: 1.35, mist: 1 };
-  const focus = V3(), tmp = V3(), tmp2 = V3(), fwd = V3(), up = V3(0, 1, 0), basisR = V3(), basisU = V3(), snapT = V3();
+  const envOpts = {}, rainOpts = {}, tune = { rainAlpha: 1, rainAmb: 1, mist: 1, ibl: 1, fog: 1, light: 1 };
+  const focus = V3(), tmp = V3(), tmp2 = V3(), fwd = V3(), up = V3(0, 1, 0), basisR = V3(), basisU = V3(), snapT = V3(), keyV = V3();
   const sunNdc = V3();
-  const amb = new THREE.Color();
-  let boostSm = 0;
+  let boostSm = 0, first = true, wSun = 0, wMoon = 0, keyI = 0;
   const focusPos = () => (ctx.vehicle && ctx.vehicle.state ? ctx.vehicle.state.position : camera.position);
   const heightAt = (x, z) => (ctx.world && ctx.world.heightAt ? ctx.world.heightAt(x, z) : 0);
 
@@ -170,84 +180,126 @@ export function createAtmosphere(ctx) {
     key.target.updateMatrixWorld(); key.updateMatrixWorld();
   }
 
-  function apply(dt, first) {
-    const c = state.clearing, lvl = state.flash;
-    // palette
-    mixKey(Ptmp, NIGHT, TWILIGHT, sstep(0, 0.55, c)); mixKey(P, Ptmp, DAWN, sstep(0.45, 1, c));
-    const dawn = sstep(0.3, 0.95, c), sunUp = sstep(0.25, 1, c), w = sstep(0.38, 0.85, c);
-    // sun / moon / key light directions
-    const sunEl = lerp(-9, 9, sunUp);
-    dirFrom(SUN_AZ[0], SUN_AZ[1], sunEl, sunVis); dirFrom(SUN_AZ[0], SUN_AZ[1], Math.max(14, sunEl + 12), sunLight);
-    lightDir.copy(moonLight).lerp(sunLight, w).normalize();
-    scatterDir.copy(moonVis).lerp(sunVis, w).normalize();
-    if (lvl > 0.01) lightDir.lerp(lightning.out.dir, clamp(lvl * 0.85, 0, 0.85)).normalize();
+  // 1. target palette from the clock, eased into the current palette (a jump of the clock becomes a ~1 s morph)
+  function computeLook(dt) {
+    const clk = getClock();
+    look.sample(clk.hour, Pt); look.shade(Pt, clk);
+    const cover = look.cover(clk);
+    if (first) {
+      for (const n of COLS) P[n].copy(Pt[n]); for (const n of NUMS) P[n] = Pt[n];
+      sunD.copy(clk.sunDir); moonD.copy(clk.moonDir); coverS = cover;
+    } else {
+      const k = 1 - Math.exp(-dt / 0.4), kd = 1 - Math.exp(-dt / 0.3);
+      for (const n of COLS) P[n].lerp(Pt[n], k); for (const n of NUMS) P[n] += (Pt[n] - P[n]) * k;
+      sunD.lerp(clk.sunDir, kd); if (sunD.lengthSq() < 1e-6) sunD.copy(clk.sunDir); sunD.normalize();
+      moonD.lerp(clk.moonDir, kd); if (moonD.lengthSq() < 1e-6) moonD.copy(clk.moonDir); moonD.normalize();
+      coverS += (cover - coverS) * k;
+    }
+  }
+
+  // 2. everything that reads the palette: bodies, key light, sky, fog, hemisphere, environment, exposure
+  function applyLook(dt) {
+    const clk = getClock(), dayF = clk.daylight, ov = clk.overcast, fogAmt = sstep(0.25, 1, clk.fog);
+    const fv = flashVis = state.flash * (1 - 0.55 * dayF);
+    compress(sunD, visSun); compress(moonD, visMoon);
+    // --- the key light: sun by day, moon by night, intensity-weighted so the direction and brightness cross over smoothly (a short
+    //     twilight gap with no direct light in between). The morning ramp starts earlier: dawn already gets its golden light.
+    const morning = clk.hour < 12;
+    wSun = morning ? sstep(-0.11, 0.02, sunD.y) : sstep(-0.04, 0.08, sunD.y);
+    wMoon = morning ? sstep(0.14, 0.26, moonD.y) : sstep(0.09, 0.21, moonD.y);      // the moon leaves before the sun arrives: the direction swings while there is no direct light
+    const IS = P.sunI * wSun, IM = P.moonI * wMoon;
+    liftDir(sunD, morning ? 0.17 : 0.14, Ls); liftDir(moonD, 0.2, Lm);
+    keyV.set(0, 0.001, 0).addScaledVector(Ls, IS).addScaledVector(Lm, IM);
+    lightDir.copy(keyV).normalize();
+    keyI = IS + IM;
+    keyCol.setRGB(P.sunKey.r * IS + P.moonKey.r * IM, P.sunKey.g * IS + P.moonKey.g * IM, P.sunKey.b * IS + P.moonKey.b * IM).multiplyScalar(1 / Math.max(keyI, 1e-4));
+    if (keyI < 1e-3) keyCol.copy(P.moonKey);
+    if (fv > 0.01) lightDir.lerp(lightning.out.dir, clamp(fv * 0.85, 0, 0.85)).normalize();
+    scatterDir.copy(visSun).multiplyScalar(IS + 0.001).addScaledVector(visMoon, IM).normalize();
     // low light needs more bias or the terrain shows acne bands (slope-scaled by the light's elevation)
     key.shadow.normalBias = clamp(0.05 / Math.max(0.3, lightDir.y), 0.05, 0.17); key.shadow.bias = -0.0004 - 0.0006 * (1 - clamp(lightDir.y * 1.6, 0, 1));
-    // sky
+    key.shadow.radius = lerp(2.4, 1.6, wSun) * (1 + 1.4 * ov);
+    key.color.copy(keyCol); if (fv > 0.01) key.color.lerp(flashCol, Math.min(1, fv * 1.1));
+    key.intensity = (keyI * (1 + 2.4 * fv) + 2.2 * fv) * tune.light;
+    hemi.color.copy(P.hemiSky); hemi.groundColor.copy(P.hemiGround); if (fv > 0.01) hemi.color.lerp(flashCol, Math.min(0.8, fv));
+    hemi.intensity = P.hemiI * (1 + 1.8 * fv);
+    renderer.toneMappingExposure = P.exposure;
+
+    // --- sky dome
+    hzB = P.hzBoost;
+    uSunVisV = sstep(-0.05, 0.03, visSun.y) * (1 - 0.8 * fogAmt); uMoonVisV = sstep(-0.05, 0.06, visMoon.y) * (1 - 0.85 * dayF) * (1 - 0.8 * fogAmt);
     const U = sky.U;
-    U.uTime.value = T; U.uClear.value = c; U.uCover.value = P.cover; U.uStar.value = 1 - sstep(0.1, 0.55, c);
-    U.uMoonVis.value = 1 - sstep(0.15, 0.65, c); U.uSunVis.value = sstep(0.35, 0.8, c); U.uDawnGlow.value = dawn;
-    U.uZenith.value.copy(P.zenith); U.uMid.value.copy(P.mid); U.uHorizon.value.copy(P.horizon).multiplyScalar(lerp(tune.horizon, 1.12, dawn)); U.uGround.value.copy(P.ground); U.uGlowCol.value.copy(P.glow);
+    U.uTime.value = T; U.uClear.value = 0; U.uCover.value = coverS; U.uStar.value = P.stars; U.uStarDens.value = P.starDens; U.uCloudEdge.value = lerp(0.6, 1, clk.cloud);
+    U.uMoonVis.value = uMoonVisV; U.uSunVis.value = uSunVisV; U.uDawnGlow.value = P.twi; U.uHazeH.value = lerp(0.2, 0.3, dayF); U.uMoonR.value = 0.072 * P.moonSize; U.uRayAmt.value = lerp(1, 0.3, dayF * (1 - P.twi));
+    U.uZenith.value.copy(P.zenith); U.uMid.value.copy(P.mid); U.uHorizon.value.copy(P.horizon).multiplyScalar(hzB); U.uGround.value.copy(P.ground);
+    U.uGlowCol.value.copy(P.glow).multiplyScalar(P.glowAmt);
     U.uCloudDark.value.copy(P.cloudDark); U.uCloudLit.value.copy(P.cloudLit); U.uSunCol.value.copy(P.sun); U.uMoonCol.value.copy(moonCol);
-    U.uMoonDir.value.copy(moonVis); U.uSunDir.value.copy(sunVis);
-    U.uWind.value.set(P.wind * (0.6 + 0.7 * state.storm), P.wind * 0.4);
-    U.uFlash.value = lvl * 0.62;
-    // fog: colour == the sky's horizon colour, so terrain dissolves into the sky seamlessly
+    U.uMoonDir.value.copy(visMoon); U.uSunDir.value.copy(visSun);
+    U.uWind.value.set(0.004 + 0.014 * clk.wind, (0.004 + 0.014 * clk.wind) * 0.4);
+    U.uFlash.value = fv * 0.62;
+
+    // --- fog: colour == the sky's horizon colour, so terrain dissolves into the sky seamlessly
     fog.color.copy(P.horizon);
-    if (lvl > 0.01) fog.color.lerp(flashCol, Math.min(0.5, lvl * 0.6)).multiplyScalar(1 + lvl * 0.7);
-    fog.density = P.fogD * (1 + 0.42 * state.storm);
+    if (fv > 0.01) fog.color.lerp(flashCol, Math.min(0.5, fv * 0.6)).multiplyScalar(1 + fv * 0.7);
+    fog.density = P.fogD * tune.fog;
     renderer.setClearColor(fog.color, 1);
     if (chunks && chunks.fogPatched) {
       const wl = ctx.world && ctx.world.waterLevel;
-      chunks.H.set(0.03, typeof wl === "number" ? wl : 0, 0.75 * mistQ * tune.mist * (1 - 0.5 * c), T);
-      chunks.GLOW.set(P.glow.r, P.glow.g, P.glow.b, dawn);
-      const l = Math.hypot(sunVis.x, sunVis.z) || 1; chunks.AZ.set(sunVis.x / l, sunVis.z / l, 0, 0);
+      chunks.H.set(P.fogK, typeof wl === "number" ? wl : 0, P.mist * mistQ * tune.mist, T);
+      chunks.GLOW.set(P.glow.r * P.glowAmt, P.glow.g * P.glowAmt, P.glow.b * P.glowAmt, P.twi);
+      const l = Math.hypot(visSun.x, visSun.z) || 1; chunks.AZ.set(visSun.x / l, visSun.z / l, 0, 0);
     }
-    // lights
-    key.color.copy(P.key); if (lvl > 0.01) key.color.lerp(flashCol, Math.min(1, lvl * 1.1));
-    key.intensity = P.keyI * (1 + 2.4 * lvl);
-    hemi.color.copy(P.hemiSky); hemi.groundColor.copy(P.hemiGround); if (lvl > 0.01) hemi.color.lerp(flashCol, Math.min(0.8, lvl));
-    hemi.intensity = P.hemiI * (1 + 1.8 * lvl);
-    renderer.toneMappingExposure = P.exposure;
-    // environment map: regenerate when the palette moved enough (cheap: 256px cube), and at the peak/end of a flash
+
+    // --- environment: rebuilt only when the sky's structure changed enough (and not too often); the shared gain tracks colour + brightness in between
     envClock += dt;
-    if (first || (Math.abs(c - envC) > 0.045 && envClock > 0.25)) { envC = c; regenEnv(); envFlashed = false; }
-    else if (!envFlashed && lvl > 0.5 && envClock > 0.1 && tier < 4) { regenEnv(); envFlashed = true; }
-    else if (envFlashed && lvl < 0.06 && envClock > 0.1) { regenEnv(); envFlashed = false; }
+    if (envJob === 1) envFinish();
+    else {
+      signature(sigNow);
+      let d = 0; for (let i = 0; i < SIG; i++) d += Math.abs(sigNow[i] - sigBuilt[i]) * (i >= 12 && i < 18 ? 3.2 : 1);
+      skyAvg(avgNow);
+      const rr = Math.max(avgNow.r / avgBuilt.r, avgBuilt.r / avgNow.r, avgNow.b / avgBuilt.b, avgBuilt.b / avgNow.b), urgent = rr > 1.9;        // the gain cannot cover a huge swing (clock jump)
+      if (first) { envStart(); envFinish(); }
+      else if ((urgent && envClock > 0.3) || (envClock > envGap && d > 0.2) || (envClock > 14 && d > 0.02)) envStart();
+    }
+    if (chunks && chunks.iblPatched) {
+      skyAvg(avgNow);
+      const f = (1 + 2.0 * fv) * tune.ibl, g = (n, b) => clamp((n + 0.02) / (b + 0.02), 0.2, 5) * f;
+      chunks.IBL.set(g(avgNow.r, avgBuilt.r), g(avgNow.g, avgBuilt.g), g(avgNow.b, avgBuilt.b), 1);
+    }
   }
 
   function updatePost() {
     if (!post) return;
-    const U = post.U, c = state.clearing, lvl = state.flash, veh = ctx.vehicle && ctx.vehicle.state;
+    const clk = getClock(), U = post.U, dayF = clk.daylight, fv = flashVis, veh = ctx.vehicle && ctx.vehicle.state;
     const speed = veh ? clamp((veh.speed || 0) / 110, 0, 1) : 0, boosting = veh && veh.boosting ? 1 : 0;
-    boostSm += (boosting - boostSm) * Math.min(1, 0.12 + 0.0 * speed);
+    boostSm += (boosting - boostSm) * 0.12;
     U.uTime.value = (performance.now() % 100000) / 1000;
     U.uExposure.value = P.exposure; U.uVig.value = P.vig + 0.1 * boostSm; U.uGrain.value = P.grain; U.uSat.value = P.sat; U.uCon.value = P.con; U.uLift.value = P.lift;
-    U.uFlash.value = lvl; U.uCA.value = 0.0011 + 0.0028 * speed * speed + 0.0035 * boostSm; U.uBoost.value = ctx.calm ? 0 : boostSm * 0.6;
+    U.uFlash.value = fv; U.uCA.value = 0.0011 + 0.0028 * speed * speed + 0.0035 * boostSm; U.uBoost.value = ctx.calm ? 0 : boostSm * 0.6;
     U.uShadowTint.value.set(P.shadowTint.r, P.shadowTint.g, P.shadowTint.b); U.uHighTint.value.set(P.highTint.r, P.highTint.g, P.highTint.b);
-    U.uLens.value = lensOn && post.lensEnabled && !ctx.calm ? 0.42 * state.storm : 0;
-    post.bloom.strength = P.bloom * (1 + 0.6 * lvl); post.bloom.threshold = 1.0; post.bloom.radius = 0.62;
-    // dawn shafts toward the sun when it is in front of the camera
+    U.uLens.value = lensOn && post.lensEnabled && !ctx.calm ? 0.42 * clamp(clk.rain * 1.15, 0, 1) : 0;
+    post.bloom.strength = P.bloom * (1 + 0.6 * fv); post.bloom.threshold = P.bloomThr; post.bloom.radius = 0.62;
+    // light shafts toward the sun when it is low and in front of the camera (strongest at dawn / sunset)
     camera.getWorldDirection(fwd);
-    const facing = fwd.dot(sunVis);
+    const facing = fwd.dot(visSun);
     let god = 0;
-    if (c > 0.35 && facing > 0.05) {
-      sunNdc.copy(sunVis).multiplyScalar(800).add(camera.position).project(camera);
+    if (facing > 0.05 && visSun.y > -0.1) {
+      sunNdc.copy(visSun).multiplyScalar(800).add(camera.position).project(camera);
       U.uSunUV.value.set(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5);
-      god = sstep(0.4, 1, c) * sstep(0.05, 0.4, facing) * (1 - state.storm);
+      god = (0.55 * P.twi + 0.07 * dayF * (1 - clk.overcast)) * sstep(0.05, 0.4, facing) * sstep(-0.1, 0.03, visSun.y) * (1 - clk.rain);
     }
-    U.uGod.value = god * 0.4; U.uGodCol.value.set(P.sun.r, P.sun.g, P.sun.b).multiplyScalar(1.1);
+    U.uGod.value = god * 0.8; U.uGodCol.value.set(P.sun.r, P.sun.g, P.sun.b).multiplyScalar(1.1);
   }
 
-  // the storm breaks: one last close strike when the final zone is found, and a softer echo a moment later
+  // the storm breaks: one last close strike when the final zone is found (if it is actually stormy), and a softer echo a moment later
   let finale = 0;
-  const offCleared = ctx.events.on("cleared", () => { api.flash(1, { distance: 85 + Math.random() * 40 }); finale = T + 2.4; });
+  const offCleared = ctx.events.on("cleared", () => { if (getClock().rain > 0.25) { api.flash(1, { distance: 85 + Math.random() * 40 }); finale = T + 2.4; } });
 
   // ---------------------------------------------------------------- public API
   const api = {
     lamps: lampSys.api, state, rain, lightning, sky, post,
     get tier() { return tier; },
-    setClearing(v) { clearTarget = clamp(+v || 0, 0, 1); if (clearFirst) { state.clearing = clearTarget; clearFirst = false; } },
+    setClearing() { /* legacy: the world clock owns time of day and weather now (state.clearing = daylight * (1 - rain)) */ },
     // manual lightning (intensity 0..1, opts {distance, azimuth}); emits the `lightning` event like any strike
     flash(intensity = 1, opts) { lightning.strike({ calm: ctx.calm, focus: focusPos(), heightAt }, clamp(intensity, 0.05, 1), opts); },
     setQuality(level) { if (level in LEVEL_TIER) { applyTier(LEVEL_TIER[level]); resetAdapt(tier); } },     // the chosen level is also the best tier adaptation may return to
@@ -255,18 +307,15 @@ export function createAtmosphere(ctx) {
     resize(w, h) { W = w; H = h; if (post) post.resize(w, h); },
     update(dt, t) {
       T += dt;
-      // clearing follows the target (slew-limited so a sudden jump, e.g. progress reset, is still a smooth morph)
-      const dc = clearTarget - state.clearing; state.clearing += clamp(dc, -dt * 0.25, dt * 0.25);
-      const c = state.clearing;
-      const base = 0.86 + 0.14 * Math.sin(T * 0.05 + 0.7) * Math.cos(T * 0.021);
-      state.storm = clamp(base, 0, 1) * (1 - sstep(0.04, 0.5, c));
+      const clk = getClock();
+      state.storm = clk.rain; state.clearing = clk.daylight * (1 - clk.rain); state.wind = clk.wind;
       const f = focusPos(); focus.copy(f);
+      computeLook(dt);
       if (finale && T >= finale) { finale = 0; api.flash(0.7, { distance: 190 }); }
-      envOpts.storm = state.storm; envOpts.clearing = c; envOpts.calm = ctx.calm; envOpts.focus = focus; envOpts.heightAt = heightAt;
+      envOpts.storm = clamp((clk.lightning - 0.35) / 0.65, 0, 1); envOpts.clearing = 0; envOpts.calm = ctx.calm; envOpts.focus = focus; envOpts.heightAt = heightAt;
       const L = lightning.update(dt, envOpts);
       state.flash = L.level;
-      apply(dt, false);
-      amb.copy(P.rainAmb);
+      applyLook(dt);
       // shelter: five cheap upward rays around the vehicle a few times per second; under a real roof (not a lantern string) rain thins out
       if ((shelterClock -= dt) <= 0) {
         shelterClock = 0.12; shelterTarget = 0;
@@ -282,17 +331,21 @@ export function createAtmosphere(ctx) {
         }
       }
       state.shelter += (shelterTarget - state.shelter) * (1 - Math.exp(-dt * 2.5));
+      // rain: exactly the clock's amount (0 = no rain at all, drizzle = thin), lit by the dominant light and the sky's ambient
       const ro = rainOpts;
-      ro.intensity = state.storm * (ctx.calm ? 0.55 : 1) * (1 - 0.78 * state.shelter); ro.camera = camera; ro.focus = focus; ro.flash = state.flash; ro.moonDir = scatterDir;
-      ro.moonCol = tmp.set(P.key.r, P.key.g, P.key.b).multiplyScalar(0.55); ro.amb = tmp2.set(amb.r, amb.g, amb.b).multiplyScalar(tune.rainAmb);
-      ro.fogD = fog.density; ro.vehicle = ctx.vehicle; ro.heightAt = heightAt; ro.waterLevel = ctx.world ? ctx.world.waterLevel : null; ro.alpha = tune.rainAlpha * 0.5 * (1 - 0.45 * sstep(0.3, 1, c)); ro.windScale = ctx.calm ? 0.5 : 1;
+      ro.intensity = Math.max(0, clk.rain - 0.02) * 1.02 * (ctx.calm ? 0.55 : 1) * (1 - 0.78 * state.shelter); ro.camera = camera; ro.focus = focus; ro.flash = flashVis; ro.moonDir = scatterDir;
+      ro.moonCol = tmp.set(keyCol.r, keyCol.g, keyCol.b).multiplyScalar(0.55 * Math.min(1, keyI / 3)); ro.amb = tmp2.set(P.rainAmb.r, P.rainAmb.g, P.rainAmb.b).multiplyScalar(tune.rainAmb);
+      ro.fogD = fog.density; ro.vehicle = ctx.vehicle; ro.heightAt = heightAt; ro.waterLevel = ctx.world ? ctx.world.waterLevel : null;
+      ro.alpha = tune.rainAlpha * lerp(0.5, 0.36, clk.daylight); ro.windScale = ctx.calm ? 0.5 : 1; ro.wind = clk.wind;
       rain.update(dt, ro);
-      state.wind = clamp(Math.hypot(rain.wind.x, rain.wind.y) / 9, 0, 1) * state.storm;
-      birds.update(T, (1 - state.storm) * sstep(0.55, 0.92, c), focus, fog.density, fog.color);
+      // birds: dawn, day and the golden hour (not in rain, fewer under heavy cloud)
+      const birdLight = clamp(clk.daylight + clk.twilight * 0.9, 0, 1);
+      birds.update(T, sstep(0.25, 0.7, birdLight) * (1 - clamp(clk.rain * 1.6, 0, 1)) * (1 - 0.6 * clk.overcast) * (1 - 0.7 * sstep(0.4, 1, clk.fog)), focus, fog.density, fog.color);
       lightning.setPx(rain.uniforms.uPx.value, fog.density);
       lampSys.uniforms.uFogDensity.value = fog.density;
-      lampSys.update(dt, T, focus, 1 - 0.55 * sstep(0.5, 1, c));
+      lampSys.update(dt, T, focus, clk.lampLevel);
       if (!ctx.quality.pixelRatio || Math.abs(ctx.quality.pixelRatio - appliedPR) > 1e-3) { basePR = ctx.quality.pixelRatio / TIERS[tier].pr; applyPixelRatio(); }   // someone else changed it
+      first = false;
     },
     render(dt) {
       sample();
@@ -309,14 +362,16 @@ export function createAtmosphere(ctx) {
       sky.dispose(); lampSys.dispose(); rain.dispose(); lightning.dispose(); birds.dispose();
       if (post) post.dispose();
       key.dispose(); hemi.dispose && hemi.dispose();
-      if (envRT) envRT.dispose(); pmrem.dispose(); scene.environment = null; scene.fog = null;
+      if (envRT) envRT.dispose(); cubeRT.dispose(); pmrem.dispose(); scene.environment = null; scene.fog = null;
       offCleared(); uninstallChunks();
     },
   };
-  api.debug = { tune, P, NIGHT, TWILIGHT, DAWN, key, hemi, fog, chunks, sky, lampSys, pmrem, apply: (d = 0) => apply(d, false), regenEnv, applyTier, TIERS };
+  api.debug = { tune, P, Pt, look, key, hemi, fog, chunks, sky, lampSys, pmrem, applyTier, TIERS, regenEnv: () => { envStart(); envFinish(); }, get light() { return { lightDir, keyI, wSun, wMoon, visSun, visMoon, sunD, moonD }; } };
 
   // initial look + tier (before the first frame: shaders compile with the final light counts)
   applyTier(ctx.quality.level in LEVEL_TIER ? LEVEL_TIER[ctx.quality.level] : 0); floorTier = tier;
-  apply(0, true); followKey();
+  { const clk = getClock(); state.storm = clk.rain; state.clearing = clk.daylight * (1 - clk.rain); state.wind = clk.wind; focus.copy(focusPos()); }
+  computeLook(0); applyLook(0); followKey();
+  first = false;
   return api;
 }

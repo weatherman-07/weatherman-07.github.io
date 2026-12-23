@@ -17,6 +17,7 @@ export async function createInteractions(ctx) {
   const kit = createKit(ctx);
   const stats = { collected: 0, total: 0, lampsLit: 0, lampsTotal: 0 };
   const parts = [];
+  kit.zoneAnchors = [];   // [{pandit:{x,y,z,yaw}, lectern:{x,y,z,top,yaw}, platform}] one per zone, filled by createZones (read by life)
   try { kit.fx = createFx(kit); } catch (e) { console.error("[interactions] fx failed", e); kit.fx = NOOP_FX; }
   const add = async (name, make) => {
     const t0 = performance.now();
@@ -24,7 +25,10 @@ export async function createInteractions(ctx) {
     catch (e) { console.error("[interactions] " + name + " failed to build", e); }
   };
 
+  const st0 = kit.statics.length;
   await add("zones", () => createZones(kit, stats));
+  kit.zoneStaticCount = kit.statics.length - st0;   // must stay 0: a writeup zone is a pandit, never an obstacle
+  if (kit.zoneStaticCount) console.warn("[interactions] zones added " + kit.zoneStaticCount + " static colliders");
   let collect = null;
   await add("collect", () => (collect = createCollect(kit, stats)));
   kit.collect = collect;
@@ -39,7 +43,7 @@ export async function createInteractions(ctx) {
   try { kit.deco.build(); } catch (e) { console.error("[interactions] deco failed", e); }
 
   return {
-    stats, fx: kit.fx, kit, parts,
+    stats, fx: kit.fx, kit, parts, zoneAnchors: kit.zoneAnchors,
     update(dt, t) {
       kit.tick(dt, t);
       for (const q of parts) {

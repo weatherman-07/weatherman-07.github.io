@@ -16,6 +16,8 @@ const HIGH_PASS = /* glsl */`
 uniform sampler2D tDiffuse; uniform float luminosityThreshold; uniform float smoothWidth; varying vec2 vUv;
 void main() {
   vec3 c = texture2D(tDiffuse, vUv).rgb;
+  if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);          // one NaN pixel would be smeared over the whole frame by the blur chain
+  c = min(c, vec3(64.0));
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float k = max(l - luminosityThreshold, 0.0);
   k = k * k / (k + smoothWidth);                 // quadratic knee
@@ -30,6 +32,7 @@ uniform float uTime, uExposure, uAspect, uCA, uBoost, uFlash, uLens, uGod, uGrai
 uniform vec3 uLiftTint, uShadowTint, uHighTint, uGodCol;
 varying vec2 vUv;
 
+vec3 tap(vec2 uv) { vec3 c = texture2D(tDiffuse, uv).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); return min(c, vec3(256.0)); }
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 
 // same fit as three's ACESFilmicToneMapping (kept inline: the renderer's own tone-mapping chunk would clash with this pass)
@@ -82,11 +85,11 @@ void main() {
     vec3 acc = vec3(0.0);
     for (int i = 0; i < 6; i++) {
       vec2 o = -c0 * uBoost * 0.05 * (float(i) / 5.0);
-      acc += vec3(texture2D(tDiffuse, uv + o + ca).r, texture2D(tDiffuse, uv + o).g, texture2D(tDiffuse, uv + o - ca).b);
+      acc += vec3(tap(uv + o + ca).r, tap(uv + o).g, tap(uv + o - ca).b);
     }
     col = acc * (1.0 / 6.0);
   } else {
-    col = vec3(texture2D(tDiffuse, uv + ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - ca).b);
+    col = vec3(tap(uv + ca).r, tap(uv).g, tap(uv - ca).b);
   }
   // dawn shafts: march toward the sun and gather genuinely bright sky (sun disc, cloud edges); trees/props occlude them
   if (uGod > 0.002) {
@@ -94,7 +97,7 @@ void main() {
     vec2 p = uv + st * hash12(gl_FragCoord.xy + uTime);
     vec3 acc = vec3(0.0); float w = 1.0;
     for (int i = 0; i < 18; i++) {
-      vec3 s = texture2D(tDiffuse, p).rgb;
+      vec3 s = tap(p);
       acc += s * smoothstep(1.2, 4.5, dot(s, vec3(0.3, 0.59, 0.11))) * w;
       w *= 0.935; p += st;
     }

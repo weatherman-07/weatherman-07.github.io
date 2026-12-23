@@ -4,7 +4,11 @@ import * as THREE from "three";
 import { clamp, lerp, sstep, createNoise, samplePath } from "./world-util.js";
 import { WL, GRID, BOUNDS, RIVER, riverZ, riverHalfW, riverDist, L, ROADS, PLATEAUS, RAMPS, ZONES, CLIFFS, DIPS, CHANNELS } from "./world-layout.js";
 
-const sdfRect = (p, x, z) => { const qx = Math.abs(x - p.x) - p.rx, qz = Math.abs(z - p.z) - p.rz; return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0); };
+const sdfRect = (p, x, z) => {   // optional p.rot (rotation of the rect about Y) and p.corner (corner radius)
+  let dx = x - p.x, dz = z - p.z; if (p.rot) { const c = Math.cos(p.rot), s = Math.sin(p.rot), lx = c * dx - s * dz; dz = s * dx + c * dz; dx = lx; }
+  const cr = p.corner || 0, qx = Math.abs(dx) - (p.rx - cr), qz = Math.abs(dz) - (p.rz - cr);
+  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - cr;
+};
 const sdfOf = (p, x, z) => (p.r ? Math.hypot(x - p.x, z - p.z) - p.r : sdfRect(p, x, z));
 
 const lin = (a, s) => { if (s <= a[0][0]) return a[0][1]; for (let i = 1; i < a.length; i++) if (s <= a[i][0]) { const t = (s - a[i - 1][0]) / (a[i][0] - a[i - 1][0]); return a[i - 1][1] + (a[i][1] - a[i - 1][1]) * t; } return a[a.length - 1][1]; };
@@ -21,9 +25,9 @@ export function buildTerrainData() {
     const R = Math.hypot(x, z), ang = Math.atan2(z, x), ca = Math.cos(ang), sa = Math.sin(ang);
     let h = 1.9 + 1.25 * fbm(x * 0.010 + 11.3, z * 0.010 + 4.7, 4) + 0.3 * fbm(x * 0.045 + 3.1, z * 0.045 - 8.2, 3) + 0.1 * fbm(x * 0.13, z * 0.13, 2) - 0.006 * z;
     h = softMax(h, 0.95);
-    const rs = 108 + 7 * fbm(ca * 1.3 + 7, sa * 1.3, 2), t = sstep(rs, 152, R);
+    const bk = BOUNDS / 148, rs = bk * (108 + 7 * fbm(ca * 1.3 + 7, sa * 1.3, 2)), t = sstep(rs, 152 * bk, R);
     const crest = 33 + 13 * fbm(ca * 2.2 + 2, sa * 2.2 - 1, 3) + (z < 0 ? 14 * sstep(-70, -140, z) : 0);
-    h += t * t * crest + t * 5 + sstep(122, 152, R) * 7 * noise.ridge(x * 0.03 + 9, z * 0.03, 4);
+    h += t * t * crest + t * 5 + sstep(122 * bk, 152 * bk, R) * 7 * noise.ridge(x * 0.03 + 9, z * 0.03, 4);
     return h;
   };
   const platW = (p, x, z) => 1 - sstep(0, p.blend, Math.max(0, sdfOf(p, x, z)));
@@ -36,7 +40,10 @@ export function buildTerrainData() {
   // ---- pass 1: base + terraces + paving masks ----
   for (let i = 0; i < n1; i++) for (let j = 0; j < n1; j++) {
     const x = gx(j), z = gz(i), k = i * n1 + j; H[k] = bp(x, z);
-    for (const p of PLATEAUS) if (p.pave) { const d = sdfOf(p, x, z), pv = 1 - sstep(-1.5, 3.0, d); if (pv > pave[k]) { pave[k] = pv; slab[k] = p.pave === 2 ? 1 : 0; } }
+    for (const p of PLATEAUS) {
+      if (p.pave) { const d = sdfOf(p, x, z), pv = 1 - sstep(-1.5, 3.0, d); if (pv > pave[k]) { pave[k] = pv; slab[k] = p.pave === 2 ? 1 : 0; } }
+      if (p.mud) { const d = sdfOf(p, x, z), mv = (1 - sstep(-3, 2.5, d)) * p.mud; if (mv > mud[k]) mud[k] = mv; }
+    }
   }
   const sampleH = (x, z) => { const fx = clamp((x + half) / cell, 0, N - 1e-4), fz = clamp((z + half) / cell, 0, N - 1e-4), j = Math.floor(fx), i = Math.floor(fz), tx = fx - j, tz = fz - i; const a = H[i * n1 + j], b = H[i * n1 + j + 1], c = H[(i + 1) * n1 + j], d = H[(i + 1) * n1 + j + 1]; return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz; };
 
@@ -101,6 +108,15 @@ export function buildTerrainData() {
     const target = sampleH(z.x, z.z), r0 = z.radius + 2, bl = 5, m = r0 + bl;
     const j0 = Math.max(0, Math.floor((z.x - m + half) / cell)), j1 = Math.min(N, Math.ceil((z.x + m + half) / cell)), i0 = Math.max(0, Math.floor((z.z - m + half) / cell)), i1 = Math.min(N, Math.ceil((z.z + m + half) / cell));
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const d = Math.hypot(gx(j) - z.x, gz(i) - z.z), w = 1 - sstep(r0, r0 + bl, d); if (w > 0) H[i * n1 + j] = lerp(H[i * n1 + j], target, w); }
+  }
+  // ---- pass 4b: plateaus flagged `late` (the colossus aprons) go on after the zone pads so a neighbouring pad cannot bury them; a road keeps its own bed ----
+  for (const p of PLATEAUS) {
+    if (!p.late) continue;
+    for (let i = 0; i < n1; i++) for (let j = 0; j < n1; j++) {
+      const x = gx(j), z = gz(i), k = i * n1 + j, w = platW(p, x, z); if (w <= 0) continue;
+      const wr = roadD[k] < 1e8 ? 1 - sstep(roadW[k] / 2 + 0.3, roadW[k] / 2 + 5.5, roadD[k]) : 0;
+      H[k] = lerp(H[k], p.h + (p.pave ? 0 : 0.07 * fbm(x * 0.2 + 5, z * 0.2, 2)), w * (1 - wr));
+    }
   }
 
   // ---- pass 5: water: river, lotus pond, stepwell pit ----
@@ -187,10 +203,10 @@ export function buildTerrainGeometry(d, noise) {
     const grass = (1 - rock) * (0.5 + 0.5 * lush) * (1 - roadMask * 0.9) * (1 - pv) * (1 - nearWater * 0.85) * (1 - mud[k] * 0.9);
     const wet = clamp(0.28 + nearWater * 0.7 + mud[k] * 0.45 + pv * 0.55, 0, 1);
     s1[k * 4] = pv; s1[k * 4 + 1] = wet; s1[k * 4 + 2] = grass; s1[k * 4 + 3] = rock;
-    s2[k * 4] = slab[k]; s2[k * 4 + 1] = Math.max(mud[k], nearWater * 0.8); s2[k * 4 + 2] = sstep(100, 150, R); s2[k * 4 + 3] = 0;
+    s2[k * 4] = slab[k]; s2[k * 4 + 1] = Math.max(mud[k], nearWater * 0.8); s2[k * 4 + 2] = sstep(BOUNDS * 0.68, BOUNDS * 1.01, R); s2[k * 4 + 3] = 0;
     // vertex tint: soft AO in hollows, slightly lighter on rises, darker toward the rim
     const hollow = clamp(0.5 - (hv(i + 2, j) + hv(i - 2, j) + hv(i, j + 2) + hv(i, j - 2) - 4 * hvis) * 0.12, 0.45, 1.15);
-    const tint = hollow * (1 - 0.12 * sstep(110, 150, R));
+    const tint = hollow * (1 - 0.12 * sstep(BOUNDS * 0.74, BOUNDS * 1.01, R));
     col[k * 3] = tint; col[k * 3 + 1] = tint; col[k * 3 + 2] = tint;
   }
   const idx = new Uint32Array(N * N * 6); let q = 0;
@@ -214,12 +230,12 @@ vec4 triS(sampler2D t, vec3 p, vec3 w, float s){ return texture2D(t, p.zy * s) *
 export function makeTerrainMaterial(sh) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, envMapIntensity: 0.9 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uNzA: sh.U.uNzA, uNzB: sh.U.uNzB, uWet: sh.U.uWet, uTime: sh.U.uTime });
+    Object.assign(s.uniforms, { uNzA: sh.U.uNzA, uNzB: sh.U.uNzB, uWet: sh.U.uWet, uTime: sh.U.uTime, uDay: sh.U.uDay });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec4 aSurf; attribute vec4 aSurf2; varying vec4 vSurf; varying vec4 vSurf2; varying vec3 vWP; varying vec3 vWN;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurf = aSurf; vSurf2 = aSurf2; vWP = (modelMatrix * vec4(position, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * normal);");
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D uNzA, uNzB; uniform float uWet, uTime; varying vec4 vSurf; varying vec4 vSurf2; varying vec3 vWP; varying vec3 vWN;\n" + TGLSL)
+      .replace("#include <common>", "#include <common>\nuniform sampler2D uNzA, uNzB; uniform float uWet, uTime, uDay; varying vec4 vSurf; varying vec4 vSurf2; varying vec3 vWP; varying vec3 vWN;\n" + TGLSL)
       .replace("#include <color_fragment>", /* glsl */`#include <color_fragment>
       vec3 wn_ = normalize(vWN); vec3 tw_ = pow(abs(wn_), vec3(4.0)); tw_ /= (tw_.x + tw_.y + tw_.z);
       vec4 m1_ = texture2D(uNzA, vWP.xz * 0.031);
@@ -253,13 +269,13 @@ export function makeTerrainMaterial(sh) {
       float hg_ = m3_.r * 0.45 + m3_.g * 0.25 + m2_.a * 0.3;
       hg_ += pM_ * (slabT_ < 0.5 ? cb_ * 0.9 : sb_ * 0.8) * 1.4;
       hg_ *= (1.0 - pud_);
-      diffuseColor.rgb *= alb_ * 3.0;`)
+      diffuseColor.rgb *= alb_ * mix(3.0, 1.55, uDay);`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
       roughnessFactor = mix(0.97, 0.5, clamp(wetV_ * uWet, 0.0, 1.0)); roughnessFactor = mix(roughnessFactor, 0.06, pud_ * uWet);`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       normal = bumpN(-vViewPosition, normal, vec2(dFdx(hg_), dFdy(hg_)) * 1.6, faceDirection);`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(0.010, 0.026, 0.040) * (0.35 + vSurf2.z * 1.2) * (0.5 + rock_);`);
+      totalEmissiveRadiance += vec3(0.010, 0.026, 0.040) * (0.35 + vSurf2.z * 1.2) * (0.5 + rock_) * (1.0 - uDay);`);
   };
   m.customProgramCacheKey = () => "wterrain";
   return m;

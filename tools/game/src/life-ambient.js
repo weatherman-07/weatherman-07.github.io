@@ -13,7 +13,7 @@ const mk = (env, key, def, spec_, pal, x, z, yaw, scale) => {
   Object.assign(a, { j: spec_.names, sm: new Float32Array(spec_.restRot), t0: env.rng.f() * 20, honkR: 0, lightR: 0, hasTarget: false, spd: 0.85 + env.rng.f() * 0.3 });
   a.think = def.think; a.render = def.render; a.onEvent = def.onEvent || null; env.add(a); return a;
 };
-const evBird = (a, env, name) => { if (name === "honk" && a.dCar < 28) a.honkR = 1.0; else if (name === "lightning" && a.dCar < 60 && env.rng.chance(0.7)) a.lightR = 1.0; };
+const evBird = (a, env, name) => { if (name === "honk" && a.dCar < 28) a.honkR = 1.0; else if (name === "lightning" && a.dCar < 60 && env.rng.chance(0.7)) a.lightR = 1.0; else if (name === "showStart" && env.rng.chance(0.8)) a.lightR = 1.0; else if (name === "burst" && a.dCar < 90 && env.rng.chance(0.08)) a.lightR = 0.8; };
 
 // ============================================================================================================== BIRDS
 export function buildBird() {
@@ -77,8 +77,8 @@ function thinkBird(a, env, dt) {
       groundUpdate(a, env, dt, a.sp > 0.1); a.wk = clamp(a.sp, 0, 1); a.ph += a.sp * dt * 14;
     } else { if (a.st <= 0) { a.st = 2 + env.rng.f() * 6; a.look = (env.rng.f() - 0.5) * 2; if (env.rng.chance(0.2)) a.yaw += (env.rng.f() - 0.5) * 2; } a.look = damp(a.look, a.look, 1, dt); a.pecking = false; a.wk = 0; }
     if (scare && a.cool <= 0) { if (takeOff(a, env, true) && env.rng.chance(0.6)) env.sound("bird", a); }
-    else if (env.clearing > 0.35 && a.cool <= 0 && env.rng.f() < dt * 0.02) takeOff(a, env, false);       // the dawn chorus: restless birds
-    if (a.talk <= 0) { a.talk = 9 + env.rng.f() * 14; if (a.dCar < 34 && env.clearing > 0.15) env.sound("bird", a); }
+    else if (env.day > 0.35 && a.cool <= 0 && env.rng.f() < dt * (0.012 + 0.03 * (env.phase === "dawn" || env.phase === "morning" ? 1 : 0))) takeOff(a, env, false);       // the dawn chorus: restless birds
+    if (a.talk <= 0) { a.talk = 9 + env.rng.f() * 14; if (a.dCar < 34 && env.day > 0.15 && env.rain < 0.7) env.sound("bird", a); }
   }
 }
 function renderBird(a, env, dt) { poseBird(a, env, dt); applyRoot(a); a.pup.write(); }
@@ -262,7 +262,7 @@ const BAT_PAL = { fur: 0x2a2030, wing: 0x1c1524 };
 function thinkBat(a, env, dt) {
   const nav = env.nav;
   a.t += dt;
-  const dawn = env.clearing > 0.5;
+  const dawn = env.day > 0.45;                       // bats retire when the sun is up and come out again at dusk
   if (dawn) { a.alt += dt * 5; if (a.alt > a.alt0 + 45) { a.gone = true; return; } } else if (a.gone) { a.gone = false; a.alt = a.alt0; }
   a.th += dt * a.omega; const k = a.th;
   a.x = a.cx + Math.cos(k) * a.rad + Math.sin(k * 2.7) * 1.2; a.z = a.cz + Math.sin(k) * a.rad * 0.8 + Math.cos(k * 3.1) * 1.2; a.y = a.alt + Math.sin(k * 1.7 + a.t0) * 2.2 + Math.sin(a.t * 6) * 0.1;

@@ -3,7 +3,9 @@
 // public world API (heightAt, waterLevel, keepOut, walkPaths / drivePaths, zoneSlots) + physics.raycast, so it adapts to whatever
 // the world agent builds.
 import { GROUP, groups } from "./config.js";
+import * as LAYOUT from "./world-layout.js";
 import { clamp, TAU, tick } from "./life-util.js";
+import { makeNoGo } from "./life-nogo.js";
 
 const CELL = 2;                      // water mask resolution (m)
 const STATIC_KINDS = new Set(["world", "stone", "wall", "step", "pillar", "statue", "rock", "brick", "roof", "ruin", "temple", "gate"]);
@@ -18,12 +20,23 @@ export async function createNav(ctx, rng) {
   const canCast = !!(phys && typeof phys.raycast === "function");
 
   // ---------------------------------------------------------------- keepOut spatial grid
-  const KC = 16, kgrid = new Map();
+  const KC = 16, kgrid = new Map(), AR = W.arena || null;
+  // the Ramlila maidan is covered by a tiling of big keepOut circles (r = 16, no props on the field), but its open ground is for people and
+  // animals: leave those tile circles out of the lookup grid (the plinths, bleachers and stalls are still solid colliders / small circles)
+  const isArena = (k) => {
+    if (!AR || !AR.halfLength) return false;
+    const fx = -Math.sin(AR.yaw), fz = -Math.cos(AR.yaw), dx = k.x - AR.x, dz = k.z - AR.z, u = dx * fx + dz * fz, v = -dx * fz + dz * fx;
+    return k.r > 15.5 && k.r < 16.5 && Math.abs(u) <= AR.halfLength + 4 && Math.abs(v) <= AR.halfWidth + 4;
+  };
+  // off limits to everybody on foot: the two fight stages (deck, steps and a 6 m ringside apron) and the two colossus plinths (life-nogo.js)
+  const noGo = makeNoGo(AR, LAYOUT.COL);
   keep.forEach((k, i) => {
+    if (isArena(k)) return;
     const x0 = Math.floor((k.x - k.r) / KC), x1 = Math.floor((k.x + k.r) / KC), z0 = Math.floor((k.z - k.r) / KC), z1 = Math.floor((k.z + k.r) / KC);
     for (let a = x0; a <= x1; a++) for (let b = z0; b <= z1; b++) { const key = a * 4096 + b; let l = kgrid.get(key); if (!l) kgrid.set(key, l = []); l.push(i); }
   });
   const blocked = (x, z, pad = 0) => {
+    if (noGo.count && noGo.inside(x, z, pad)) return true;
     const l = kgrid.get(Math.floor(x / KC) * 4096 + Math.floor(z / KC)); if (!l) return false;
     for (let q = 0; q < l.length; q++) { const k = keep[l[q]]; const dx = x - k.x, dz = z - k.z, rr = k.r + pad; if (dx * dx + dz * dz < rr * rr) return true; }
     return false;
@@ -96,15 +109,22 @@ export async function createNav(ctx, rng) {
     return !hit;
   };
 
+  // y of a flat static surface (bleacher step, plinth, low wall) between minUp and maxUp above the terrain, else null
+  const surfaceTop = (x, z, minUp, maxUp) => {
+    if (noGo.count && noGo.inside(x, z, 0.3)) return null;                // never the stages / colossus plinths themselves
+    const h = H(x, z), hit = castDown(x, h + maxUp + 3, z, maxUp + 4);
+    if (!hit || !hit.normal || hit.normal.y < 0.9 || !STATIC_KINDS.has(hit.kind)) return null;
+    const up = hit.point.y - h; return up >= minUp && up <= maxUp ? hit.point.y : null;
+  };
   // is a ball of radius r (floating just above the ground) free of props and buildings? used so heavy bodies never spawn inside other things
   let qWorld = false;
   const R_ = ctx.RAPIER, QR = { x: 0, y: 0, z: 0, w: 1 }, QP = { x: 0, y: 0, z: 0 }, ballCache = new Map();
-  const freeOf = (x, z, r) => {
+  const freeOf = (x, z, r, y0) => {
     if (!canCast || !R_ || !phys.world || typeof phys.world.intersectionWithShape !== "function") return true;
     try {
       if (!qWorld) { qWorld = true; if (typeof phys.world.updateSceneQueries === "function") phys.world.updateSceneQueries(); }
       const key = Math.round(r * 10); let ball = ballCache.get(key); if (!ball) ballCache.set(key, ball = new R_.Ball(r));
-      QP.x = x; QP.y = H(x, z) + r + 0.55; QP.z = z;
+      QP.x = x; QP.y = (y0 === undefined ? H(x, z) : y0) + r + 0.55; QP.z = z;
       return !phys.world.intersectionWithShape(QP, QR, ball, undefined, groups(0xffff, GROUP.PROP | GROUP.WORLD));
     } catch (e) { return true; }
   };
@@ -125,15 +145,20 @@ export async function createNav(ctx, rng) {
   const ingest = (paths, kind) => {
     for (const p of paths || []) {
       if (!p || !p.points || p.points.length < 2) continue;
-      // resample very sparse lines so lateral offsets follow curves
-      const pts = []; for (let i = 0; i < p.points.length; i++) {
-        const a = p.points[i]; pts.push({ x: a.x, z: a.z });
-        const b = p.points[i + 1]; if (b) { const d = Math.hypot(b.x - a.x, b.z - a.z), k = Math.floor(d / 5); for (let q = 1; q <= k; q++) pts.push({ x: a.x + (b.x - a.x) * q / (k + 1), z: a.z + (b.z - a.z) * q / (k + 1) }); }
+      // keep every path off the fight stages and the colossus plinths: reroute round them (hugging the edge of the forbidden ground), or cut where it starts / ends inside
+      const parts = noGo.count ? noGo.detour(p.points, (p.width || 4) * 0.25 + 1.4) : [p.points];
+      for (const part of parts) {
+        const closed = !!p.closed && part === p.points;
+        // resample very sparse lines so lateral offsets follow curves
+        const pts = []; for (let i = 0; i < part.length; i++) {
+          const a = part[i]; pts.push({ x: a.x, z: a.z });
+          const b = part[i + 1]; if (b) { const d = Math.hypot(b.x - a.x, b.z - a.z), k = Math.floor(d / 5); for (let q = 1; q <= k; q++) pts.push({ x: a.x + (b.x - a.x) * q / (k + 1), z: a.z + (b.z - a.z) * q / (k + 1) }); }
+        }
+        let cur = [];
+        const flush = () => { if (cur.length >= 3) addRun(cur, p.width, kind, closed); cur = []; };
+        for (const q of pts) { if (dryPt(q.x, q.z)) cur.push(q); else flush(); }
+        flush();
       }
-      let cur = [];
-      const flush = () => { if (cur.length >= 3) addRun(cur, p.width, kind, p.closed); cur = []; };
-      for (const q of pts) { if (dryPt(q.x, q.z)) cur.push(q); else flush(); }
-      flush();
     }
   };
   const wp = W.walkPaths && W.walkPaths.length ? W.walkPaths : null;
@@ -143,7 +168,7 @@ export async function createNav(ctx, rng) {
 
   // circumambulation loops around the biggest buildings (pradakshina), only where the ring is actually walkable
   const loops = [];
-  const big = keep.filter((k) => k.r >= 6.5 && k.r <= 40 && Math.hypot(k.x, k.z) < R - 20).sort((a, b) => b.r - a.r);
+  const big = keep.filter((k) => k.r >= 6.5 && k.r <= 40 && Math.hypot(k.x, k.z) < R - 20 && !isArena(k)).sort((a, b) => b.r - a.r);
   for (const k of big) {
     if (loops.length >= 5) break;
     if (loops.some((l) => Math.hypot(l.x - k.x, l.z - k.z) < l.r * 0.8 + 6)) continue;
@@ -217,6 +242,7 @@ export async function createNav(ctx, rng) {
     for (let x = -R + 6; x <= R - 6; x += step) {
       for (let z = -R + 6; z <= R - 6; z += step) {
         if (x * x + z * z > (R - 6) * (R - 6)) continue;
+        if (noGo.count && noGo.inside(x, z, 0.6)) continue;                    // no perches on the fight stages and the colossus plinths
         const hit = hit0(x, z); if (!hit || !hit.normal || hit.normal.y < 0.93 || !STATIC_KINDS.has(hit.kind)) continue;
         const top = hit.point.y, gy = H(x, z);
         if (top - gy < 1.1 || top - gy > 26 || top < WL + 1.2) continue;
@@ -237,9 +263,12 @@ export async function createNav(ctx, rng) {
   };
 
   return {
-    H, WL, R, runs, nWorldRuns, loops, ponds, clusters, perches, zones, zone, blocked, isWater, wetNear, walkable, ground, deckAt, clearLine, sampleRun, roadDist, spot, perchNear, slopeOk, inGrid, freeOf,
+    H, WL, R, runs, nWorldRuns, loops, ponds, clusters, perches, zones, zone, blocked, isWater, wetNear, walkable, ground, deckAt, clearLine, sampleRun, roadDist, spot, perchNear, slopeOk, inGrid, freeOf, surfaceTop,
+    noGo,                                                              // off-limits rectangles (life-nogo.js): inside(x, z, pad), push(x, z, pad, out), detour(points, pad), rects
+    offLimits: (x, z, pad = 0) => noGo.count > 0 && noGo.inside(x, z, pad),
+    pushOut: (x, z, pad, out) => noGo.push(x, z, pad, out),
     deepAt(x, z) { const i = ci(x), j = ci(z); if (i < 2 || j < 2 || i >= N - 2 || j >= N - 2) return false; return mask[j * N + i] && mask[j * N + i + 1] && mask[j * N + i - 1] && mask[(j + 1) * N + i] && mask[(j - 1) * N + i] ? true : false; },
     cell: (c) => ({ x: cx(c % N), z: cx((c / N) | 0) }),
-    stats() { return { runs: runs.length, worldRuns: nWorldRuns, loops: loops.length, ponds: ponds.length, perches: perches.length, clusters: clusters.length }; },
+    stats() { return { runs: runs.length, worldRuns: nWorldRuns, loops: loops.length, ponds: ponds.length, perches: perches.length, clusters: clusters.length, offLimits: noGo.count }; },
   };
 }

@@ -126,8 +126,8 @@ function thinkCow(a, env, dt) {
       bodyDrive(a, env, dt, 0, 0, 3);
       if (a.lieAmt > 0.2) break;
       if (a.st <= 0) {
-        const r = env.rng.f();
-        if (r < 0.42) { a.state = "graze"; a.st = 5 + env.rng.f() * 10; } else if (r < 0.62) { if (pickTarget(a, env, 3, 12, { x: a.x0, z: a.z0 })) { a.state = "walk"; a.st = 14; } else a.st = 3; } else if (r < 0.8 && def.canRest) { a.state = "rest"; a.st = 25 + env.rng.f() * 50; } else { a.state = "stand"; a.st = 4 + env.rng.f() * 6; }
+        const r = env.rng.f(), nk = env.night, pg = 0.42 - 0.26 * nk, pw = pg + 0.2 - 0.13 * nk, pr = pw + 0.18 + 0.5 * nk;   // cows lie down more at night
+        if (r < pg) { a.state = "graze"; a.st = 5 + env.rng.f() * 10; } else if (r < pw) { if (pickTarget(a, env, 3, 12, { x: a.x0, z: a.z0 })) { a.state = "walk"; a.st = 14; } else a.st = 3; } else if (r < pr && def.canRest) { a.state = "rest"; a.st = 25 + env.rng.f() * 50; } else { a.state = "stand"; a.st = 4 + env.rng.f() * 6; }
       }
       if (a.talk <= 0) { a.talk = 16 + env.rng.f() * 25; if (a.dCar < 28) { env.sound("cow", a); if (env.rng.chance(0.3)) env.sayKey(a, "wave", "say"); } }
       break;
@@ -243,7 +243,7 @@ function thinkDog(a, env, dt) {
       if (!a.hasTarget) a.hasTarget = pickTarget(a, env, 2, 9, { x: a.x0, z: a.z0 });
       const r = a.hasTarget ? wanderStep(a, env, dt, def.speed, 6) : 1;
       a.sp = damp(a.sp, r ? 0 : def.speed, 4, dt);
-      if (r) { a.hasTarget = false; a.sniff = 1; if (env.rng.chance(0.4)) { a.state = "rest"; a.st = 14 + env.rng.f() * 30; } else { a.sp = 0; } }
+      if (r) { a.hasTarget = false; a.sniff = 1; if (env.rng.chance(0.35 + 0.45 * env.night)) { a.state = "rest"; a.st = 14 + env.rng.f() * 30; } else { a.sp = 0; } }
       if (a.st <= 0) { a.state = "rest"; a.st = 14 + env.rng.f() * 30; }
     }
   }
@@ -407,6 +407,18 @@ function thinkMonkey(a, env, dt) {
   a.ph += (a.state === "leap" ? 12 : 3) * dt;
   a.gy = a.py;
 }
+// The two fight stages and the two colossus plinths of the Ramlila maidan belong to the show: no monkey perches on them (or on their stairs).
+function onStage(env, x, z) {
+  if (env.nav.offLimits(x, z, 0.5)) return true;                          // the nav's forbidden rectangles (stages + apron + colossus plinths, life-nogo.js)
+  const A = env.arena; if (!A) return false;
+  let list = env.offLimits; if (!list) {
+    list = env.offLimits = [];
+    for (const st of A.stages || []) list.push({ x: st.x, z: st.z, r2: 13 * 13 });
+    for (const k of [A.ravana, A.ram]) if (k && !(A.stages && A.stages.some((st) => st.x === k.x && st.z === k.z))) list.push({ x: k.x, z: k.z, r2: 18 * 18 });
+  }
+  for (const o of list) if ((x - o.x) ** 2 + (z - o.z) ** 2 < o.r2) return true;
+  return false;
+}
 // choose a perch to hop to: random neighbour, or (fleeing) the one farthest from the car
 function hopTo(a, env, flee) {
   const nav = env.nav, list = a.tmpList || (a.tmpList = []);
@@ -414,7 +426,7 @@ function hopTo(a, env, flee) {
   let best = -1, bs = -1e9;
   const car = env.car;
   for (const i of list) {
-    const p = nav.perches[i]; if (i === a.perch) continue;
+    const p = nav.perches[i]; if (i === a.perch || onStage(env, p.x, p.z)) continue;
     const dx = p.x - a.px, dz = p.z - a.pz, d = Math.hypot(dx, dz), dy = p.y - a.py; if (d < 1.6 || dy > 3.0 || dy < -5) continue;
     if (env.perchBusy.has(i)) continue;
     let sc = Math.random() * 2;
@@ -540,6 +552,9 @@ function animalEvent(a, env, name) {
   if (name === "honk") { if (a.dCar < 30) a.honkR = 1.2; return; }
   if (a.bump) return;
   if (name === "lightning") { if (k === "dog" && a.dCar < 50 && env.rng.chance(0.5)) { a.state = "bark"; a.st = 2.5; a.barkT = 0; } else if (k === "goat" && a.dCar < 40) a.flick = 1; return; }
+  const ar = env.arena;
+  if (name === "showStart") { if (ar && Math.hypot(a.x - ar.x, a.z - ar.z) < 200) { if (k === "peacock") { if (a.state !== "flee") { a.state = "display"; a.st = 8; a.displayCool = 16; } env.sound("peacock", a); } else if (k === "dog") { a.bark = 1; env.sound("dog", a); if (a.state === "rest") { a.state = "alert"; a.st = 1; } } else if (k === "monkey") { a.act = 4; a.actT = 4; env.sound("monkey", a); } } return; }
+  if (name === "burst") { if (ar && a.dCar < 90 && env.rng.chance(0.07)) { if (k === "dog") { a.bark = 1; a.hopV = 1.6; env.sound("dog", a); } else if (k === "goat") { a.hopV = 3; env.sound("goat", a); } else if (k === "monkey") { a.act = 4; a.actT = 2; env.sound("monkey", a); } else if (k === "cow") { a.flick = 1; env.sound("cow", a); } else if (k === "peacock") env.sound("peacock", a); } return; }
   if (name !== "zone" && name !== "cleared") return;
   const far = name === "cleared" ? 90 : 36; if (a.dCar > far) return;
   if (k === "dog") { a.bark = 1; a.wag = 1; a.hopV = 2.4; env.sound("dog", a); if (a.state === "rest") { a.state = "alert"; a.st = 1; } }
@@ -605,7 +620,7 @@ export function spawnAnimals(env) {
   // ---- monkeys on wall tops: troops near the densest clusters of perches
   const monSpec = spec("monkey", buildMonkey);
   if (nav.perches.length >= 4) {
-    const cand = nav.perches.map((p, i) => ({ p, i })).filter((c) => c.p.h > 1.2 && c.p.h < 9 && Math.hypot(c.p.x - env.spawn.x, c.p.z - env.spawn.z) > 25);
+    const cand = nav.perches.map((p, i) => ({ p, i })).filter((c) => c.p.h > 1.2 && c.p.h < 9 && Math.hypot(c.p.x - env.spawn.x, c.p.z - env.spawn.z) > 25 && !onStage(env, c.p.x, c.p.z));
     const tmp = [];
     const dens = cand.map((c) => { nav.perchNear(c.p.x, c.p.z, 9, tmp, 0.8, 12); return tmp.length; });
     const order = cand.map((c, k) => k).sort((a, b) => dens[b] - dens[a]);
@@ -618,7 +633,8 @@ export function spawnAnimals(env) {
       const pick = tmp.slice(); rng.shuffle(pick);
       for (const pi of pick) {
         if (placed >= nm || env.perchBusy.has(pi)) continue;
-        const p = nav.perches[pi], lang = (troops.length + placed) % 3 !== 0;
+        const p = nav.perches[pi]; if (onStage(env, p.x, p.z)) continue;
+        const lang = (troops.length + placed) % 3 !== 0;
         const a = makeAnimal(env, "monkey", p.x, p.z, yawRand(), lang ? 1.25 : 1.1, monSpec, lang ? LANGUR : MACAQUE);
         a.y = p.y; a.gy = p.y; a.px = p.x; a.py = p.y; a.pz = p.z; a.perch = pi; env.perchBusy.set(pi, a); a.state = "sit"; a.st = 1 + rng.f() * 6; a.actT = rng.f() * 3; a.x0 = p.x; a.z0 = p.z; out.push(a); placed++;
         if (placed % 3 === 0) break;
