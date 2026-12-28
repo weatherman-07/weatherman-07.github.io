@@ -7,7 +7,7 @@ tags = ["pentest"]
 
 <img src="/assets/media/prolabs-review/boink.gif" alt="" style="max-width:100%;margin:1.5em auto;display:block;border:none">
 
-My Cybersecurity journey started with me joining a college CTF team called <a href="https://ctftime.org/team/62713" style="color:#00ff00">Cryptonite</a>. I started off as a rev and crypto guy in my first year, I stuck to rev for long but gave up midway on crypto when the real math started coming in. It was just a decision to choose between rev or crypto and I went with rev. But along with this I've also been trying out other domains so I was developing surface level knowledge on webex as well.
+My Cybersecurity journey started with me joining a college CTF team called <a href="https://ctftime.org/team/62713" style="color:#00ff00">Cryptonite</a>. I started off as a rev and crypto guy in my first year, I sticked to rev for long but gave up midway on crypto when the real math started coming in. It was just a decision to choose between rev or crypto and I went with rev. But along with this I've also been trying out other domains so I was developing surface level knowledge on webex as well.
 
 Then comes 2025.
 
