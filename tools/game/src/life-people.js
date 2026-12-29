@@ -21,6 +21,14 @@ export const GENERIC_LINES = {
   cleared: ["The storm has passed!", "Dawn! Jai ho!", "Wah, sunrise!", "We did it!", "Namaste, sunshine!"],
   duck: ["Baap re!", "Thunder!", "Hai Ram!"],
 };
+// what people call out to someone on foot (keyed by agent kind, then by line key)
+export const FOOT_LINES = {
+  wave: ["Namaste ji!", "Stay dry, beta!", "Nice shirt!", "Out walking, is it?", "Had your food?"],
+  dodge: ["Arrey, slowly!", "Sorry, sorry!", "After you, ji.", "Oho, running!", "Mind the puddle!"],
+  kid: ["White shoes!", "Can I come?", "Race you!", "Hello hello!", "Where you going?"],
+  devotee: ["Om Namah Shivaya.", "Darshan done, beta?", "Namaskaram!"],
+  chaiwala: ["Chai, garam chai!", "Sit, sit, one chai!", "Ginger chai, fresh!"],
+};
 const L = {
   devotee: { wave: ["Om Namah Shivaya!", "Jai Mata Di!", "Namaste!"], hit: ["Hey Ram!", "Om... ouch!"], honk: ["Shh! Prayer!", "Om... beep?"] },
   woman: { wave: ["Namaste!", "Careful, beta!", "Chai?"], joke: ["Beta, enable 2FA!", "Never click unknown links, beta."], hit: ["My pot!", "Arrey beta!"] },
@@ -105,6 +113,7 @@ function pre(a, env, dt) {
 }
 // shared epilogue: ground, gait, gaze, pose, write
 function post(a, env, dt, lookRange = 24) {
+  if (env.car.foot && a.state === "dodge") a.hop = a.hopV = 0;              // stepping aside for a walker needs no leap
   groundUpdate(a, env, dt, a.sp > 0.1);
   const moving = a.sp > 0.08;
   a.wk = damp(a.wk, clamp(a.sp / 1.05, 0, 1.7), 8, dt);
@@ -162,7 +171,8 @@ function thinkWalker(a, env, dt) {
         if (r) { a.hasTarget = false; a.state = "idle"; a.st = 1 + env.rng.f() * 4; }
         freeOffsets(a, env, dt);
       }
-      if (a.state === "walk" && !a.threat) {
+      if (a.state === "walk" && a.noticed > env.ctx.time && !a.threat) { a.state = "watch"; a.st = 0.7; a.wave = false; }     // the player is about to speak to us
+      else if (a.state === "walk" && !a.threat) {
         if (def.kid && a.chaseCool <= 0 && a.dCar < 11 && car.sp > 1.5 && car.sp < 10) { a.state = "chase"; a.st = 3 + env.rng.f() * 2.5; a.chaseCool = 16 + env.rng.f() * 12; env.sayKey(a, "wave", "shout"); env.sound("laugh", a); }
         else if (a.dCar < 14 && car.sp < 7 && a.waveT <= 0 && facingCar(a) && !def.bike) enterWatch(a, env);
         else if (a.st <= 0) { if (def.pauses && env.rng.chance(0.7)) { a.state = "idle"; a.st = 2 + env.rng.f() * 5; } else a.st = 6 + env.rng.f() * 10; }
@@ -189,6 +199,7 @@ function thinkWalker(a, env, dt) {
     }
     case "watch": {
       a.st -= dt; a.sp = damp(a.sp, 0, 7, dt);
+      if (a.noticed > env.ctx.time) a.st = Math.max(a.st, 0.6);
       a.yaw = dampAng(a.yaw, yawOf(-a.rx, -a.rz), 4, dt);
       if (onRun) { offsetStep(a, env, dt, a.hx, a.hz); a.x = a.hx + a.ox; a.z = a.hz + a.oz; } else freeOffsets(a, env, dt);
       if (a.threat && a.tc < a.reactT && !def.noDodge) { startDodge(a, env); a.state = "dodge"; a.st = 1.0; a.hopV = 3.2; if (env.rng.chance(0.6)) env.sayKey(a, "dodge", "shout"); }
@@ -261,8 +272,13 @@ function thinkStatic(a, env, dt) {
 const facingCarWide = (a) => Math.abs(angDiff(yawOf(-a.rx, -a.rz), a.yaw)) < 2.6;
 
 function onEventPerson(a, env, name, d) {
-  if (a.bump || a.state === "dust") return;
-  if (name === "honk") { if (a.dCar < 24 && env.rng.chance(a.def.kid ? 0.9 : 0.55)) { a.react = "startle"; a.honked = true; } }
+  if (a.bump || a.state === "dust" || (a.convo && a.convo.active)) return;
+  if (name === "wave") {                                  // the player waved: wave back
+    if (a.dCar < 20 && !a.def.seated && (a.state === "walk" || a.state === "idle" || a.state === "watch" || a.state === "work" || a.state === "pray" || a.state === "play" || a.state === "chase")) {
+      a.state = "watch"; a.st = 2.6 + env.rng.f(); a.wave = true; a.waveT = 10; if (env.rng.chance(0.7)) env.sayKey(a, "wave", "say", true);
+    }
+  }
+  else if (name === "honk") { if (a.dCar < 24 && env.rng.chance(a.def.kid ? 0.9 : 0.55)) { a.react = "startle"; a.honked = true; } }
   else if (name === "lightning") { if (!a.def.seated && env.rng.chance(0.4)) a.react = "duck"; }
   else if (name === "showStart") { const ar = env.arena; if (ar && !a.def.seated && Math.hypot(a.x - ar.x, a.z - ar.z) < 260) { a.spectate = true; if (a.think === thinkWalker) a.react = "spectate"; } }
   else if (name === "showEnd") { a.spectate = false; }

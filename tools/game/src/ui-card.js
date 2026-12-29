@@ -67,7 +67,7 @@ export function createCards(ctx, host) {
     `<div class="g-fn-hero"><p class="g-fn-eyebrow" data-fn-eye></p>` +
     `<h2 class="g-fn-h" id="g-fn-h"><span class="a">the storm</span><span class="b">has passed</span></h2><p class="g-fn-clock" data-fn-clock aria-hidden="true"></p></div>` +
     `<div class="g-fn-panel g-hit"><dl class="g-fn-stats" data-stats></dl>` +
-    `<div class="g-fn-act"><a class="g-cta primary g-hit" data-index href="/blogs/">back to the blog${ICON.arrow}</a><button type="button" class="g-cta g-hit" data-act="finale-close">keep driving</button></div></div>`;
+    `<div class="g-fn-act"><a class="g-cta primary g-hit" data-index href="/blogs/">back to the blog${ICON.arrow}</a><button type="button" class="g-cta g-hit" data-act="finale-close">keep wandering</button></div></div>`;
   root.appendChild(fin);
   const stats = fin.querySelector("[data-stats]"), idx = fin.querySelector("[data-index]"), eye = fin.querySelector("[data-fn-eye]"), fnClock = fin.querySelector("[data-fn-clock]");
   let finaleOpen = false, clockLine = "";

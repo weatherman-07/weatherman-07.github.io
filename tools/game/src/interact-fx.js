@@ -253,7 +253,7 @@ export function createFx(kit) {
   const flames = [];
   const flameUpdate = (dt, t) => {
     flameMat.color.setScalar(0.3 + 0.7 * (ctx.clock ? ctx.clock.lampLevel : 1));   // a diya flame is still lit by day, just much less glaring
-    const cp = ctx.vehicle && ctx.vehicle.state.position;
+    const who = ctx.focus || (ctx.vehicle && ctx.vehicle.state), cp = who && who.position;
     for (let k = 0; k < flames.length; k++) {
       const f = flames[k];
       f.lvl += (f.on - f.lvl) * Math.min(1, dt * (f.on > f.lvl ? 5 : 3));

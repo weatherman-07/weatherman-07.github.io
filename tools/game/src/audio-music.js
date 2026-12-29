@@ -69,7 +69,7 @@ export function createMusic(env) {
       warm += (DAY.warm(S.hour) - warm) * a;
       const theme = now < themeUntil ? 1 : 0;
       glide(tanLP.frequency, 1400 + 4400 * bright + 900 * warm + 1500 * theme, now, 0.8);
-      const lvl = MUSIC_GAIN * (S.phase === "title" ? 1.35 : 1) * (1 + 0.5 * theme) * (1 - 0.3 * sparse) * (1 - 0.08 * warm); glide(out.gain, lvl, now, 0.8); glide(wetIn.gain, lvl, now, 0.8);
+      const lvl = MUSIC_GAIN * (S.phase === "title" ? 1.35 : 1) * (1 + 0.5 * theme) * (1 - 0.3 * sparse) * (1 - 0.08 * warm) * (env.musicTrim == null ? 1 : env.musicTrim); glide(out.gain, lvl, now, 0.8); glide(wetIn.gain, lvl, now, 0.8);
     },
     pump(now) {
       if (!tan) return;

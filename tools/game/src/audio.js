@@ -1,5 +1,5 @@
 // Audio orchestrator (owner: audio agent). 100% WebAudio synthesis, no files. See CONTRACT.md "audio (E)".
-//   createAudio(ctx) -> { start, setMuted, toggleMute, muted, running, update, dispose, rainPresets, rain, setRain }
+//   createAudio(ctx) -> { start, setMuted, toggleMute, muted, running, update, dispose, rainPresets, rain, setRain, graph }
 // The AudioContext is created lazily on the first user gesture (capture-phase listeners on window, removed once it is running),
 // muting persists in localStorage "weather-muted" and suspends the context to save CPU. Graph:
 //   layers -> buses (veh | amb | sfx | music -> duck) -> master -> compressor -> tone low-pass -> soft ceiling -> destination
@@ -8,6 +8,9 @@
 // birds, chimes; selectable rain presets), audio-sfx (bells, thunder, impacts, horn, UI), audio-music (tanpura + raga phrases + dawn
 // theme), audio-life (positional waterfalls + animal / pedestrian / pandit voices on life:sound), audio-clock (time-of-day events),
 // audio-show (the Ramlila: conch, dhol, bow + arrow, fire, fireworks, crowd, on show:* events).
+// Story mode: audio-story.js (createStoryAudio, mounted by main) builds its own layer on this graph through graph() + core.addons.
+// While the player walks (ctx.focus.mode "foot") the rickshaw is parked: engine and tyre layers are silent and the listener leans
+// from the camera towards the walker.
 import { clamp, sstep, glide, G, F, curveLimit, curveBuzz, makeNoise, makeIR, fin } from "./audio-util.js";
 import { createEngine } from "./audio-engine.js";
 import { createDrive } from "./audio-drive.js";
@@ -49,11 +52,16 @@ export function makeCore(ac, ctx, rainId) {
     hasClock: false, hour: 22.5, dayPhase: "night", daylight: 0, night: 1, twilight: 0, rain: 0.8, cloud: 0.8, fog: 0.2, lightning: 0.8, wind: 0.5, lampLevel: 1, lapsing: false,
     storm: 0.8, clearing: 0, wet: 0, lapseK: 0 };   // storm = rain and clearing = daylight x (1 - rain) (the old names); wet = how wet the ground is (slow); lapseK = smoothed lapsing
   env.S = S;
-  const core = { ac, ctx, env, S, master, tone, ambLP, buses, ready: false, frameAvg: 1 / 60, look: 0.1, accum: 0, lastUpdate: 0, idled: false, idleAmb: 0, lastPaused: false };
+  const core = { ac, ctx, env, S, master, tone, ambLP, buses, addons: new Set(), ready: false, frameAvg: 1 / 60, look: 0.1, accum: 0, lastUpdate: 0, idled: false, idleAmb: 0, lastPaused: false };
 
-  core.readListener = () => {   // camera position + its horizontal right vector (for panning)
+  const onFoot = () => !!(ctx.focus && ctx.focus.mode === "foot");
+  let footK = 0;
+  core.readListener = () => {   // camera position + its horizontal right vector (for panning); on foot, leaning towards the walker's head
     const c = ctx.camera; if (!c || !c.position) return; const L = env.L, p = c.position, q = c.quaternion;
+    const w = onFoot() && ctx.focus.position, near = w && (!ctx.ui || !ctx.ui.phase || ctx.ui.phase === "play") && Math.hypot(w.x - p.x, w.y - p.y, w.z - p.z) < 20;   // not during fly-overs
+    footK += ((near ? 0.6 : 0) - footK) * 0.08;
     L.x = p.x; L.y = p.y; L.z = p.z;
+    if (w && footK > 0.001) { L.x += (w.x - p.x) * footK; L.y += (w.y + 1.4 - p.y) * footK; L.z += (w.z - p.z) * footK; }
     if (q) { const rx = 1 - 2 * (q.y * q.y + q.z * q.z), rz = 2 * (q.x * q.z - q.w * q.y), h = Math.hypot(rx, rz); if (h > 1e-4) { L.rx = rx / h; L.rz = rz / h; } }
   };
   core.readState = () => {
@@ -81,7 +89,7 @@ export function makeCore(ac, ctx, rainId) {
     }
     S.storm = S.rain; S.clearing = clamp(S.daylight * (1 - S.rain), 0, 1); S.flash = A && fin(A.flash) ? A.flash : 0;
     S.phase = (ctx.ui && ctx.ui.phase) || "play"; S.paused = !!ctx.paused;
-    S.engineOn = !!V && S.phase === "play" && !S.paused;
+    S.engineOn = !!V && S.phase === "play" && !S.paused && !onFoot();   // parked while the player walks: engine, tyres, brakes, wind in the cab all silent
   };
   // timer-driven work (also runs while the game is paused and update() is not called): scheduling look-ahead, ducking release, pause muffle
   core.tick = (dt = 0.025) => {
@@ -91,6 +99,7 @@ export function makeCore(ac, ctx, rainId) {
     if (paused || stale) { if (!core.idled) { core.idled = true; core.engine.idle(now); core.drive.idle(now); } if (now - core.idleAmb > 0.1) { core.amb.idleUpdate(now, now - core.idleAmb); core.idleAmb = now; } } else core.idled = false;
     if (!core.idled) core.engine.pump(now, core.look);
     core.amb.pump(now); core.clk.pump(now); core.music.pump(now); core.show.pump(now); core.sfx.update(now);
+    for (const a of core.addons) a.pump(now);
     if (now > duckHold && duckV < 1) { duckV = 1 - (1 - duckV) * Math.exp(-dt / 0.9); if (duckV > 0.995) duckV = 1; glide(duckN.gain, duckV, now, 0.08); glide(duckW.gain, duckV, now, 0.08); }
   };
   // per-frame work (about 30 Hz of parameter updates is plenty): follow the vehicle / weather state
@@ -116,8 +125,9 @@ export function makeLayers(core) {
   const { env } = core, mk = (name, f) => { try { return f(env); } catch (e) { console.warn("audio: " + name + " failed to build", e); return NUL; } };
   core.engine = mk("engine", createEngine); core.drive = mk("drive", createDrive); core.amb = mk("ambience", createAmbience); core.sfx = mk("sfx", createSfx); core.music = mk("music", createMusic); core.life = mk("life", createAudioLife); core.clk = mk("clock", createClockLayer); core.show = mk("show", createShowAudio);
   const { engine, drive, amb, sfx, music, life, clk, show, S } = core;
+  const onFootNow = () => !!(core.ctx.focus && core.ctx.focus.mode === "foot");
   core.handlers = {
-    "vehicle:honk": (d) => sfx.horn(d), "vehicle:flip": (d) => drive.flip(d), "vehicle:reset": (d) => { drive.reset(d); engine.restart(); }, "vehicle:land": (d) => drive.land(d), "vehicle:boost": (d) => drive.boost(d), "vehicle:drift": (d) => drive.drift(d), "vehicle:splash": (d) => drive.splash(d),
+    "vehicle:honk": (d) => sfx.horn(d), "vehicle:flip": (d) => drive.flip(d), "vehicle:reset": (d) => { if (!onFootNow()) { drive.reset(d); engine.restart(); } }, "vehicle:land": (d) => drive.land(d), "vehicle:boost": (d) => drive.boost(d), "vehicle:drift": (d) => drive.drift(d), "vehicle:splash": (d) => drive.splash(d),
     lightning: (d) => { const g = S.hasClock ? sstep(0.08, 0.45, S.lightning) : 1; if (g > 0.02) sfx.thunder(d, g); },   // thunder only while the clock's lightning is meaningfully above 0
     "clock:phase": (d) => { clk.phase(d); music.phase(d); }, "clock:set": (d) => clk.set(d),
     bell: (d) => sfx.bell(d), impact: (d) => sfx.impact(d), "prop:smash": (d) => sfx.smash(d), collect: (d) => sfx.collect(d),
@@ -134,13 +144,14 @@ export const makeGraph = (ac, ctx, rainId) => makeLayers(makeCore(ac, ctx, rainI
 
 // ---------------------------------------------------------------------------------------------------------------- public factory
 export function createAudio(ctx) {
-  if (!AC) { let m = readMuted(), r = readRain(); return { get muted() { return m; }, get running() { return false; }, start() {}, update() {}, dispose() {}, setMuted(b) { m = !!b; saveMuted(m); }, toggleMute() { m = !m; saveMuted(m); return m; }, rainPresets: RAIN_PRESETS, get rain() { return r; }, setRain(id) { if (RAIN_PRESETS.some((p) => p.id === id)) { r = id; saveRain(id); } } }; }   // no WebAudio: same shape, silent
+  if (!AC) { let m = readMuted(), r = readRain(); return { get muted() { return m; }, get running() { return false; }, start() {}, update() {}, dispose() {}, graph: () => null, setMuted(b) { m = !!b; saveMuted(m); }, toggleMute() { m = !m; saveMuted(m); return m; }, rainPresets: RAIN_PRESETS, get rain() { return r; }, setRain(id) { if (RAIN_PRESETS.some((p) => p.id === id)) { r = id; saveRain(id); } } }; }   // no WebAudio: same shape, silent
   let muted = readMuted(), rainId = readRain(), ac = null, core = null, gestured = false, armed = false, disposed = false, selfSuspended = false, suspendT = 0, timer = 0, stageT = 0;
   const offs = [];
   const api = {
     get muted() { return muted; },
     get running() { return !!(ac && ac.state === "running" && core && core.ready); },
     start, setMuted, toggleMute() { setMuted(!muted); return muted; }, update, dispose,
+    graph() { return !muted && core && core.ready && ac && ac.state === "running" ? core : null; },   // the live graph for add-on layers (story audio)
     rainPresets: RAIN_PRESETS, get rain() { return rainId; },
     setRain(id) {   // pick a rain sound (persisted); previews it for a few seconds, also while the game is paused
       if (!RAIN_PRESETS.some((p) => p.id === id)) return; rainId = id; saveRain(id);

@@ -27,10 +27,19 @@ export function groundUpdate(a, env, dt, moving) {
 }
 
 // -------------------------------------------------------------------------------------------- the car
+// "The car" is whoever the player is (ctx.focus). On foot the distances the behaviours see are stretched by FOOT_SCALE, so every
+// look / greet / react radius shrinks accordingly, and c.sp is halved so only a runner counts as "fast".
+export const FOOT_SCALE = 2.2;
 export function senseCar(a, env) {
-  const c = env.car, rx = a.x - c.x, rz = a.z - c.z;
-  a.rx = rx; a.rz = rz; a.dCar = Math.sqrt(rx * rx + rz * rz); a.threat = false;
-  if (c.sp > 2.2 && a.dCar < 12 + c.sp * 1.7 && Math.abs(a.y - c.y) < 3) {
+  const c = env.car, rx = a.x - c.x, rz = a.z - c.z, d = Math.sqrt(rx * rx + rz * rz);
+  a.rx = rx; a.rz = rz; a.dCar = c.foot ? d * FOOT_SCALE : d; a.threat = false;
+  if (c.foot) {
+    if (d < 2.2 && Math.abs(a.y - c.y) < 2) {
+      const walkingInto = a.sp > 0.25 && d < 1.3 && (rx * Math.sin(a.yaw) + rz * Math.cos(a.yaw)) > 0.6 * d;
+      const rundown = c.raw > 5.5 && (rx * c.fx + rz * c.fz) > 0.4 * d;
+      if (walkingInto || rundown) { a.threat = true; a.along = d; a.lat_ = -rx * c.fz + rz * c.fx; a.tc = 0.1; }
+    }
+  } else if (c.sp > 2.2 && a.dCar < 12 + c.sp * 1.7 && Math.abs(a.y - c.y) < 3) {
     const along = rx * c.fx + rz * c.fz, lat = -rx * c.fz + rz * c.fx;
     if (along > -1.2 && along < 7 + c.sp * 1.4 && Math.abs(lat) < 2.8) { a.threat = true; a.along = along; a.lat_ = lat; a.tc = Math.max(0.05, along) / c.sp; }
   }
@@ -39,6 +48,10 @@ export function senseCar(a, env) {
 // step aside: an impulse along the car's lateral axis (decays), so the walker leaves the lane and drifts back afterwards
 export function startDodge(a, env, strength = 1) {
   const c = env.car;
+  if (c.foot) {                                      // a polite half step to whichever side of the walker we are already on
+    const px = Math.cos(a.yaw), pz = -Math.sin(a.yaw), v = (a.rx * px + a.rz * pz >= 0 ? 2.6 : -2.6) * strength;
+    a.ovx = px * v; a.ovz = pz * v; return;
+  }
   if (!a.dodgeSign || Math.abs(a.lat_) > 0.35) a.dodgeSign = Math.abs(a.lat_) > 0.35 ? Math.sign(a.lat_) : (Math.random() < 0.5 ? -1 : 1);
   const need = a.dodgeSign * 3.7 - a.lat_, v = clamp(need * 2.5 * strength, -7, 7);
   a.ovx = -c.fz * v; a.ovz = c.fx * v;

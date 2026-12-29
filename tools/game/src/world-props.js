@@ -5,6 +5,7 @@ import { Mesher, finish, TAU, lerp, sstep, clamp, mulberry32 } from "./world-uti
 import { C, figure, kuta } from "./world-gopuram.js";
 import { diya, chhatri } from "./world-ruins.js";
 import { L, riverZ, riverHalfW } from "./world-layout.js";
+import { getWind, WIND_PARS } from "./world-wind.js";
 
 const EM = { emit: 3.4, jit: 0, aob: 0, gao: 0, dirt: 0, vari: 0, bev: 0, wet: 0 };
 const GOLD = 0xe0aa2a;
@@ -163,22 +164,31 @@ export function createStringSet(env, opt = {}) {
   const _m = new THREE.Matrix4();
   strings.forEach((s, i) => { _m.makeTranslation(s[0], s[1], s[2]); bulbs.setMatrixAt(i, _m); bulbs.setColorAt(i, cols[s[3]]); });
   bulbs.instanceMatrix.needsUpdate = true; if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true; bulbs.frustumCulled = true; bulbs.computeBoundingSphere(); bulbs.name = "string-bulbs"; group.add(bulbs);
-  // flags: triangles with a shader wave
-  const fGeo = new THREE.BufferGeometry(), fp = [], fc = [], fid = [];
+  // flags: pennants of two cloth segments that stream downwind and ripple
+  const wind = getWind(env), fGeo = new THREE.BufferGeometry(), fp = [], fc = [], fid = [];
   const fcols = [0xe0701c, 0xc2271a, 0xefe9d6, 0x3f8a4a, 0xe0b020].map((h) => new THREE.Color(h));
-  flags.forEach((f, i) => { const a = f[3], dx = Math.sin(a) * 0.19, dz = Math.cos(a) * 0.19, c = fcols[f[4]]; fp.push(f[0] - dx, f[1], f[2] - dz, f[0] + dx, f[1], f[2] + dz, f[0], f[1] - 0.5, f[2]); for (let k = 0; k < 3; k++) { fc.push(c.r, c.g, c.b); fid.push(k === 2 ? 1 : 0, i * 0.37); } });
-  fGeo.setAttribute("position", new THREE.Float32BufferAttribute(fp, 3)); fGeo.setAttribute("color", new THREE.Float32BufferAttribute(fc, 3)); fGeo.setAttribute("aW", new THREE.Float32BufferAttribute(fid, 2));
+  flags.forEach((f, i) => {
+    const a = f[3], sx = Math.sin(a), sz = Math.cos(a), c = fcols[f[4]];
+    const at = (u, t) => [f[0] + sx * u, f[1] - 0.5 * t, f[2] + sz * u, t];
+    const v = [at(-0.19, 0), at(0.19, 0), at(-0.095, 0.5), at(0.095, 0.5), at(0, 1)];
+    for (const k of [0, 1, 3, 0, 3, 2, 2, 3, 4]) { const p = v[k], shade = 1 - 0.18 * p[3]; fp.push(p[0], p[1], p[2]); fc.push(c.r * shade, c.g * shade, c.b * shade); fid.push(p[3], i * 0.37, sz, -sx); }
+  });
+  fGeo.setAttribute("position", new THREE.Float32BufferAttribute(fp, 3)); fGeo.setAttribute("color", new THREE.Float32BufferAttribute(fc, 3)); fGeo.setAttribute("aW", new THREE.Float32BufferAttribute(fid, 4));
   const fMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: true });
-  fMat.onBeforeCompile = (s) => { s.uniforms.uTime = sh.U.uTime; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 aW; uniform float uTime;").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.x += sin(uTime * 3.1 + aW.y * 9.0) * 0.07 * aW.x; transformed.z += cos(uTime * 2.6 + aW.y * 7.0) * 0.07 * aW.x; transformed.y += sin(uTime * 4.2 + aW.y * 5.0) * 0.03 * aW.x;"); };
+  fMat.onBeforeCompile = (s) => { Object.assign(s.uniforms, wind.U); s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aW;\n" + WIND_PARS).replace("#include <begin_vertex>", `#include <begin_vertex>
+    float t_ = aW.x; vec2 lean_ = windLean(position.xz, aW.y * 3.0);
+    float fl_ = sin(uTime * (5.0 + uWind.z * 5.0) - t_ * 3.8 + aW.y * 7.0) * (0.035 + 0.1 * uWind.z) * t_;
+    transformed.xz += lean_ * t_ * 0.27 + aW.zw * fl_;
+    transformed.y += min(dot(lean_, lean_) * 0.16, 0.32) * t_ * t_ + fl_ * 0.25;`); };
   fMat.customProgramCacheKey = () => "wflags";
   const flagMesh = new THREE.Mesh(fGeo, fMat); flagMesh.name = "flags"; group.add(flagMesh);
   // lanterns: hexagonal paper lanterns swinging
   const lg = new Mesher({ ground: () => -999, seed: 7, def: { jit: 0, aob: 0, gao: 0, dirt: 0, vari: 0, moss: 0, wet: 0, bev: 0 } });
   lg.cyl(0, 0, 0, 0.24, 0.3, 0.1, 6, 0x3a2418, {}); lg.cyl(0, 0.1, 0, 0.28, 0.2, 0.5, 6, 0xffffff, {}); lg.cyl(0, 0.6, 0, 0.12, 0.3, 0.1, 6, 0x3a2418, {}); lg.cone(0, 0.7, 0, 0.3, 0.22, 6, 0x3a2418, {});
   const lGeo = lg.build(), lMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  lMat.onBeforeCompile = (s) => { s.uniforms.uTime = sh.U.uTime; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;").replace("#include <begin_vertex>", `#include <begin_vertex>
-    float ph_ = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.5; float sw_ = sin(uTime * 1.6 + ph_) * 0.12 * (transformed.y + 0.0);
-    transformed.x += sw_; transformed.z += cos(uTime * 1.3 + ph_) * 0.08 * transformed.y;`); };
+  lMat.onBeforeCompile = (s) => { Object.assign(s.uniforms, wind.U); s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n" + WIND_PARS).replace("#include <begin_vertex>", `#include <begin_vertex>
+    float ph_ = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.5; vec2 sw_ = windLean(instanceMatrix[3].xz, ph_) * 0.24 + vec2(sin(uTime * 2.1 + ph_), cos(uTime * 1.7 + ph_)) * (0.04 + 0.07 * uWind.z);
+    float arm_ = 0.82 - transformed.y; transformed.xz += sw_ * arm_; transformed.y += dot(sw_, sw_) * arm_ * 0.4;`); };
   lMat.customProgramCacheKey = () => "wlantern";
   const lant = new THREE.InstancedMesh(lGeo, lMat, Math.max(1, lanterns.length)); const lcols = [0xff7a2a, 0xffa030, 0xff5a30].map((h) => new THREE.Color(h).multiplyScalar(2.4));
   lanterns.forEach((l, i) => { _m.makeTranslation(l[0], l[1] - 0.7, l[2]); lant.setMatrixAt(i, _m); lant.setColorAt(i, lcols[l[3]]); });

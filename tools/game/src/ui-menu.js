@@ -28,7 +28,7 @@ export function createMenu(ctx, host) {
     `<div class="g-mn-row stack" data-row="rain" hidden><span id="g-mn-rain">rain sound</span><div class="g-cyc" role="group" aria-labelledby="g-mn-rain">` +
     `<button type="button" data-act="rain-prev" aria-label="previous rain sound">${ICON.chev.replace("g-ic ", "g-ic flip ")}</button><output data-rain-out aria-live="polite"></output><button type="button" data-act="rain-next" aria-label="next rain sound">${ICON.chev}</button></div></div>` +
     `<div class="g-mn-row"><span id="g-mn-gfx">graphics</span><div class="g-seg" role="radiogroup" aria-labelledby="g-mn-gfx">${QUALITY.map((q) => `<button type="button" role="radio" aria-checked="false" data-act="quality" data-q="${q}">${q}</button>`).join("")}</div></div>` +
-    `<button type="button" class="g-mn-it" data-act="respawn"><span>respawn</span><kbd data-for="keyboard">R</kbd><kbd data-for="gamepad" class="pad">Y</kbd></button>` +
+    `<button type="button" class="g-mn-it" data-act="respawn"><span>respawn</span><kbd data-for="keyboard">R</kbd><kbd data-for="gamepad" class="pad">R3</kbd></button>` +
     `<button type="button" class="g-mn-it warn" data-act="reset"><span data-reset>reset progress</span></button>` +
     `<button type="button" class="g-mn-it danger" data-act="exit"><span>exit to the blog</span>${ICON.ext}</button>` +
     `</div>` +

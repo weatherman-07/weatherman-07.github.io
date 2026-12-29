@@ -2,6 +2,9 @@
 // Everything is exp-damped (framerate independent). The rig never writes anything but ctx.camera (position, quaternion, fov).
 //
 // Modes: "intro" (title card: slow fly-over of the zone slots) -> "descend" (blend down into the chase cam) -> "chase".
+// Two live poses: the rickshaw chase cam and, while ctx.player is on foot, a closer and lower walking camera (free orbit, constant
+// fov, lazy follow, over-the-shoulder framing in conversations); switching between them is blended. `yaw` = azimuth from the focus
+// to the camera (camera forward = (-sin yaw, -cos yaw)), which the walker uses for camera-relative movement.
 // ctx.ui.phase drives the transitions ("title" = intro, "play" = descend then chase); works the same when ctx.paused (menu: slow orbit).
 
 import { GROUP } from "./config.js";
@@ -190,6 +193,133 @@ export function createCameraRig(ctx) {
     return qA;
   }
 
+  // =================================================================== walking pose
+  const footFocus = new V(), footLook = new V(), footLookT = new V(), footPos = new V(), footLast = new V(), blendPos = new V(), blendedPos = new V();
+  const blendQuat = new THREE.Quaternion(), blendOut = new THREE.Quaternion();
+  let footAz = 0, footPitch = 0, footClear = 1, footLift = 0, footTalk = 0, footInited = false, wasFoot = null, blendT = 9;
+  const blendLen = calm ? 0.45 : 0.85;
+
+  function footPose(dt, s) {
+    const paused = ctx.paused, aspect = cam.aspect || 1.6;
+    if (!footInited || footLast.distanceToSquared(s.position) > 12 * 12) {
+      if (footInited) footAz = s.yaw;
+      footFocus.copy(s.position); footLook.copy(s.position); footLook.y += 0.45; footPos.set(0, 0, 0); footClear = 1; footLift = 0; footInited = true;
+    }
+    footLast.copy(s.position);
+    kick = damp(kick, 0, 3.2, dt); dip = damp(dip, 0, 4.5, dt); roll = damp(roll, 0, 6, dt);
+    const inp = ctx.input && ctx.input.state;
+    if (inp && !paused) {
+      if (inp.look.x || inp.look.y) { footAz += inp.look.x * (calm ? 0.6 : 1); footPitch = clamp(footPitch + inp.look.y, -0.3, 0.95); lastLook = clock; }
+      if (inp.zoom) zoom = clamp(zoom + inp.zoom, 0.55, 1.9);
+      if (inp.lookActive) lastLook = clock;
+    }
+    // conversations: swing round behind the walker, over one shoulder, looking at whoever is speaking
+    const talk = ctx.player && ctx.player.talkTarget;
+    footTalk = damp(footTalk, talk ? 1 : 0, 3, dt);
+    if (paused) menuOrbit = (menuOrbit + dt * 0.16 * (calm ? 0.4 : 1)) % TAU;
+    else {
+      menuOrbit = dampAngle(menuOrbit, 0, 2.4, dt);
+      if (talk) {
+        const dx = talk.x - s.position.x, dz = talk.z - s.position.z;
+        if (dx * dx + dz * dz > 0.3 && clock - lastLook > 1.2) {
+          const base = Math.atan2(-dx, -dz), side = wrap(footAz - base) >= 0 ? 1 : -1;
+          footAz = dampAngle(footAz, base + side * 0.62, 2.2, dt); footPitch = damp(footPitch, -0.06, 2, dt);
+        }
+      } else if (s.speedMs > 1.2 && clock - lastLook > 1.5) {
+        // lazily fall in behind the walker, only as much as they are heading away from the camera
+        const rel = wrap(s.yaw - footAz), w = Math.max(0, Math.cos(rel));
+        footAz += rel * w * w * clamp(s.speedMs / 5, 0, 1) * (1 - Math.exp(-1.3 * dt));
+        footPitch = damp(footPitch, 0, 0.5, dt);
+      }
+    }
+    footAz = wrap(footAz);
+
+    footFocus.x = damp(footFocus.x, s.position.x, 16, dt); footFocus.z = damp(footFocus.z, s.position.z, 16, dt);
+    footFocus.y = damp(footFocus.y, s.position.y, s.grounded ? 9 : 4, dt);
+    if (Math.abs(footFocus.y - s.position.y) > 2) footFocus.y = s.position.y + Math.sign(footFocus.y - s.position.y) * 2;
+
+    let nudge = 0;
+    if (nudgeT < 3.2) { nudgeT += dt; const a = nudgeT; nudge = a < 0.28 ? ease(a / 0.28) : a < 0.75 ? 1 : 1 - ease((a - 0.75) / 2.4); }
+    let cele = 0;
+    if (celebT < 9) { celebT += dt; const a = celebT; cele = a < 1.6 ? ease(a / 1.6) : a < 5.2 ? 1 : 1 - ease((a - 5.2) / 3.8); }
+    const aspectPull = aspect < 1.25 ? 1 + (1.25 - Math.max(aspect, 0.5)) * 0.4 : 1;
+    const dist = (5.3 - footTalk * 1.2 + (s.running ? 0.35 : 0) - nudge * 0.5 * k + cele * 4 * k) * zoom * aspectPull;
+    const elev = clamp(0.27 + footPitch + cele * 0.17 * k, -0.12, 1.3), az = footAz + menuOrbit;
+    const ce = Math.cos(elev), se = Math.sin(elev);
+    dirV.set(Math.sin(az) * ce, se, Math.cos(az) * ce);
+    origin.x = footFocus.x; origin.y = footFocus.y + 0.75; origin.z = footFocus.z;
+    let free = dist;
+    const ph = ctx.physics;
+    if (ph && ph.raycast) {
+      rightV.set(Math.cos(az), 0, -Math.sin(az));
+      for (let i = -1; i <= 1; i++) {
+        rdir.x = dirV.x + rightV.x * i * 0.09; rdir.y = dirV.y; rdir.z = dirV.z + rightV.z * i * 0.09;
+        const l = Math.hypot(rdir.x, rdir.y, rdir.z); rdir.x /= l; rdir.y /= l; rdir.z /= l;
+        const hit = ph.raycast(origin, rdir, dist + 0.4, GROUP.WORLD);
+        rayFree[i + 1] = hit && !IGNORE_KINDS.has(hit.kind) ? clamp(hit.toi - 0.35, 0.9, dist) : dist;
+      }
+      const ra = rayFree[0], rb = rayFree[1], rc = rayFree[2];
+      free = Math.max(Math.min(ra, rb), Math.min(Math.max(ra, rb), rc));
+    }
+    const target = free / dist;
+    footClear = target < footClear ? damp(footClear, target, 22, dt) : damp(footClear, target, 2.5, dt);
+    const d = dist * Math.min(footClear, 1);
+    want.set(origin.x + dirV.x * d, origin.y + dirV.y * d, origin.z + dirV.z * d);
+    // the parked rickshaw is not static scenery: look over it instead of through it
+    let lift = 0;
+    const car = ctx.vehicle && ctx.vehicle.state;
+    if (car) {
+      const cs = Math.sin(car.yaw), cc = Math.cos(car.yaw), top = car.position.y + 1.45;
+      for (let f = 0.25; f <= 1.001; f += 0.125) {
+        const x = origin.x + (want.x - origin.x) * f - car.position.x, z = origin.z + (want.z - origin.z) * f - car.position.z, y = origin.y + (want.y - origin.y) * f;
+        if (y < top && y > car.position.y - 1 && Math.abs(x * cc - z * cs) < 0.95 && Math.abs(x * cs + z * cc) < 1.6) lift = Math.max(lift, Math.min(2.2, (top - y) / f));
+      }
+    }
+    footLift = damp(footLift, lift, lift > footLift ? 9 : 3, dt); want.y += footLift;
+    const g1 = ground(want.x, want.z), g2 = ground((want.x + origin.x) * 0.5, (want.z + origin.z) * 0.5);
+    const minY = Math.max(g1 + 0.45, g2 + 0.35);
+    if (want.y < minY) want.y = minY;
+    if (footPos.lengthSq() === 0 || footPos.distanceToSquared(want) > 20 * 20) footPos.copy(want);
+    footPos.x = damp(footPos.x, want.x, 22, dt); footPos.y = damp(footPos.y, want.y, 16, dt); footPos.z = damp(footPos.z, want.z, 22, dt);
+    if (footPos.y < minY) footPos.y = minY;
+
+    footLookT.copy(footFocus); footLookT.y += 0.55 - footTalk * 0.3 + cele * 2.4 * k;
+    if (talk) { footLookT.x += (talk.x - footFocus.x) * 0.5 * footTalk; footLookT.z += (talk.z - footFocus.z) * 0.5 * footTalk; }
+    else { footLookT.x += s.velocity.x * 0.07; footLookT.z += s.velocity.z * 0.07; }
+    if (nudgeZone && nudge > 0) { footLookT.x += (nudgeZone.x - footLookT.x) * 0.06 * nudge * k; footLookT.z += (nudgeZone.z - footLookT.z) * 0.06 * nudge * k; }
+    footLook.x = damp(footLook.x, footLookT.x, 14, dt); footLook.y = damp(footLook.y, footLookT.y, 12, dt); footLook.z = damp(footLook.z, footLookT.z, 14, dt);
+
+    fovBase = aspect < 1.2 ? 60 + (1.2 - Math.max(aspect, 0.5)) * 24 : 58;
+    fovCur = damp(fovCur, fovBase - footTalk * (calm ? 2 : 7), 4.5, dt);
+    cam.position.copy(footPos); if (dip > 0.002) cam.position.y = Math.max(minY, cam.position.y - dip * 0.3 * k);
+    mat.lookAt(cam.position, footLook, UP); qA.setFromRotationMatrix(mat);
+    qB.setFromAxisAngle(camDir.set(0, 0, 1), roll); qA.multiply(qB);
+    return qA;
+  }
+
+  // the pose for whoever is being played, blended across hop in / hop out
+  function livePose(dt, s) {
+    const P = ctx.player && ctx.player.state, foot = !!(P && P.mode === "foot");
+    if (foot !== wasFoot) {
+      if (wasFoot === null) { if (foot) footAz = P.yaw + 0.35; }
+      else {
+        blendPos.copy(cam.position); blendQuat.copy(cam.quaternion); blendT = 0;
+        if (foot) { footAz = inited ? wrap(heading + yawOff) : s.yaw; footPitch = 0; footInited = false; }
+        else {                                                   // start the chase cam where the walking camera was looking from
+          heading = s.yaw; yawOff = wrap(footAz - s.yaw); pitchOff = 0; lastLook = clock - 0.55; lateral = 0; speedS = 0; clearance = 1;
+          focus.copy(s.position); lookP.copy(s.position); lookP.y += 1.05; lastPos.copy(s.position); pos.copy(cam.position); inited = true;
+        }
+      }
+      wasFoot = foot;
+    }
+    const q = foot ? footPose(dt, P) : chasePose(dt, s);
+    if (blendT >= blendLen) return q;
+    blendT += dt;
+    const e = ease(blendT / blendLen);
+    blendedPos.copy(cam.position); cam.position.lerpVectors(blendPos, blendedPos, e);
+    return blendOut.slerpQuaternions(blendQuat, q, e);
+  }
+
   // =================================================================== shake
   function applyShake(dt) {
     trauma = Math.max(0, trauma - dt * (calm ? 3 : 1.7));
@@ -202,7 +332,7 @@ export function createCameraRig(ctx) {
     qC.setFromAxisAngle(camDir.set(1, 0, 0), ny * 0.012 * a); cam.quaternion.multiply(qC);
   }
   const shake = (strength = 0.3) => { trauma = Math.min(1, Math.max(trauma, trauma + clamp(strength, 0, 1) * (calm ? 0.35 : 1) * (1 - trauma * 0.5))); };
-  const near = (d) => { const p = ctx.vehicle && ctx.vehicle.state.position; if (!p || d.x === undefined) return 1; const r = Math.hypot(d.x - p.x, d.z - p.z); return clamp(1.15 - r / 28, 0, 1); };
+  const near = (d) => { const f = ctx.focus, p = f && f.position; if (!p || d.x === undefined) return 1; const r = Math.hypot(d.x - p.x, d.z - p.z); return clamp(1.15 - r / 28, 0, 1); };
   offs.push(ctx.events.on("impact", (d) => { if (d) shake(clamp((d.strength || 0) * 0.55, 0, 0.7) * near(d)); }));
   offs.push(ctx.events.on("vehicle:land", (d) => { if (d) { shake(clamp((d.strength || 0) * 0.5, 0, 0.6)); dip = Math.max(dip, clamp((d.strength || 0) * 0.9, 0, 1)); } }));
   offs.push(ctx.events.on("lightning", (d) => { if (d) shake(0.05 + 0.1 * clamp((d.intensity || 0.5), 0, 1) * clamp(1.2 - (d.distance || 0) / 900, 0, 1)); }));
@@ -210,16 +340,18 @@ export function createCameraRig(ctx) {
   offs.push(ctx.events.on("cleared", () => { shake(0.3); celebT = -1.2; }));          // the finale starts about a second later
   offs.push(ctx.events.on("progress:reset", () => { celebT = 99; }));
   offs.push(ctx.events.on("vehicle:boost", (d) => { if (d && d.on) { shake(0.12); kick = 1; } }));
+  offs.push(ctx.events.on("player:land", (d) => { if (d) { dip = Math.max(dip, clamp((d.strength || 0) * 0.55, 0, 0.6)); if (d.strength > 0.6) shake(0.15 * d.strength); } }));
   function focus_(zone) { if (!zone) { nudgeT = 99; nudgeZone = null; return; } nudgeZone = zone; nudgeT = 0; }
 
   // =================================================================== intro/descend transitions
-  const startDescend = () => { if (mode === "intro") { mode = "descend"; descendT = 0; pos.set(0, 0, 0); inited = false; } };
+  const startDescend = () => { if (mode === "intro") { mode = "descend"; descendT = 0; pos.set(0, 0, 0); inited = false; footInited = false; blendT = 9; } };
   const skip = () => { if (mode === "descend" && descendT > 0.35) descendT = Math.max(descendT, descendLen * 0.6); };
   offs.push(ctx.events.on("input:any", () => { if (mode === "descend") skip(); }));
   offs.push(ctx.events.on("game:start", startDescend));
 
   return {
     shake, focus: focus_, get mode() { return mode; }, skip,
+    get yaw() { return wasFoot ? footAz : wrap(heading + yawOff); },
     update(dt) {
       dt = Math.min(dt, 0.1); clock += dt;
       const s = ctx.vehicle && ctx.vehicle.state;
@@ -234,12 +366,12 @@ export function createCameraRig(ctx) {
         // the fly-over keeps going while the live chase pose is blended in with an arc: no velocity pop
         stepIntro(dt); descendT += dt;
         const e = ease(descendT / descendLen);
-        finalQuat.copy(chasePose(dt, s)); finalPos.copy(cam.position);
+        finalQuat.copy(livePose(dt, s)); finalPos.copy(cam.position);
         cam.position.lerpVectors(iPos, finalPos, e); cam.position.y += Math.sin(Math.PI * e) * (calm ? 0 : 6);
         cam.quaternion.slerpQuaternions(introQuat, finalQuat, ease(Math.min(1, e * 1.2)));
         const gy = ground(cam.position.x, cam.position.z) + 1.0; if (cam.position.y < gy) cam.position.y = gy;   // never dive below the ground
         if (descendT >= descendLen) mode = "chase";
-      } else cam.quaternion.copy(chasePose(dt, s));
+      } else cam.quaternion.copy(livePose(dt, s));
       applyShake(dt);
       if (Math.abs(cam.fov - fovCur) > 0.01) { cam.fov = fovCur; cam.updateProjectionMatrix(); }
     },

@@ -185,7 +185,7 @@ export function createVehicleFx(ctx, model) {
     const sp = f.speed, vx = f.vel.x, vz = f.vel.z, car = f.pos;
 
     // exhaust putt-putt: pulses locked to the engine
-    const rate = (5 + 22 * f.rpm) * (0.7 + 0.5 * f.throttle) * RK; acc.exhaust += dt * rate;
+    const rate = f.parked ? 0 : (5 + 22 * f.rpm) * (0.7 + 0.5 * f.throttle) * RK; acc.exhaust += dt * rate;
     while (acc.exhaust >= 1) {
       acc.exhaust -= 1; const big = f.boosting ? 1.6 : 0.6 + 0.9 * Math.max(0, f.throttle), dark = f.boosting ? 0.1 : 0.55 + 0.25 * (1 - Math.max(0, f.throttle));
       const u = rnd(); smoke.spawn(P(pex.x, ex.x, u), P(pex.y, ex.y, u), P(pex.z, ex.z, u), -fw.x * (1.2 + rnd()) * big + vx * 0.3 + (rnd() - 0.5) * 0.4, 0.5 + rnd() * 0.5, -fw.z * (1.2 + rnd()) * big + vz * 0.3 + (rnd() - 0.5) * 0.4, 0.8 + rnd() * 0.9, 0.05 + 0.03 * big, 0.26 + 0.18 * big, 0.3 + 0.14 * big, amb.r * dark * 1.3, amb.g * dark * 1.3, amb.b * dark * 1.3, 0.8, 0.25, (rnd() - 0.5) * 1.5);

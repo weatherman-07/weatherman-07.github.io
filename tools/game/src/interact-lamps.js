@@ -92,7 +92,7 @@ export function createLamps(kit, stats, collect) {
   return {
     posts, shrines,
     update(dt, t) {
-      nowT = t; const st = ctx.vehicle.state, cx = st.position.x, cz = st.position.z, sp = st.speedMs;
+      nowT = t; const st = ctx.focus || ctx.vehicle.state, cx = st.position.x, cz = st.position.z, sp = st.speedMs;
       for (const P of posts) {
         if (P.lit) continue; const dx = P.x - cx; if (dx > 8 || dx < -8) continue; const dz = P.z - cz;
         if (dx * dx + dz * dz < 56 && sp > 1.5) light(P);
@@ -100,7 +100,7 @@ export function createLamps(kit, stats, collect) {
       for (const S of shrines) {
         S.cool = Math.max(0, S.cool - dt); S.t += dt;
         const dx = S.x - cx, dz = S.z - cz;
-        if (S.cool <= 0 && dx * dx + dz * dz < 30 && sp > 2.5) {
+        if (S.cool <= 0 && dx * dx + dz * dz < 30 && sp > 1.9) {
           S.cool = 7; S.swing = 1; S.t = 0; const f = fx();
           ctx.events.emit("bell", { id: S.id, kind: "shrine", x: S.bx, y: S.y + 2.0, z: S.bz, strength: 0.42, pitch: 1.5 + (S.note % 4) * 0.25 });
           f.sparks(S.bx, S.y + 2.0, S.bz, 10, { color: 0xffd060, speed: 1.8, up: 1, size: 0.16, life: 0.8, gravity: 1 }); f.ring(S.x, S.y, S.z, { color: 0xffc060, r0: 0.6, r1: 3.4, w: 0.25, life: 1.0, intensity: 1.1 });

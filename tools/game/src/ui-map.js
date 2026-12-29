@@ -115,7 +115,7 @@ export function createMinimap(ctx, host, canvas) {
     return Math.atan2(-fx, -fz);
   }
   function draw(now, goal) {
-    const s = ctx.vehicle && ctx.vehicle.state; if (!s || cssW < 20) return;
+    const s = ctx.focus || (ctx.vehicle && ctx.vehicle.state); if (!s || cssW < 20) return;      // whoever is being played
     const R = cssW / 2, local = mode === "local";
     const rot = local ? camYaw() : 0, sc = local ? R / VIEW_R : R / (WORLD_RADIUS + 12);
     const cx = local ? s.position.x : 0, cz = local ? s.position.z : 0;
@@ -157,11 +157,38 @@ export function createMinimap(ctx, host, canvas) {
       g.font = `700 ${Math.max(9, cssW * 0.075)}px ${monoFont}`; g.textAlign = "center"; g.textBaseline = "middle";
       g.lineWidth = 3; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeText("N", nx, ny); g.fillStyle = "#ff8a1f"; g.fillText("N", nx, ny);
     }
-    // the car
+    // on foot: the parked rickshaw as a small yellow block
+    const car = ctx.vehicle && ctx.vehicle.state, onFoot = !!car && s !== car;
+    if (onFoot) {
+      const p = scr(car.position.x, car.position.z), dx = p[0] - R, dy = p[1] - R, k = Math.min(1, rim / (Math.hypot(dx, dy) || 1));
+      g.save(); g.translate(R + dx * k, R + dy * k); g.rotate(rot - (car.yaw || 0));
+      g.fillStyle = "#0a0a0a"; g.fillRect(-4.5, -6, 9, 12); g.fillStyle = "#ffd60a"; g.fillRect(-3, -4.5, 6, 9); g.fillStyle = "#0a0a0a"; g.fillRect(-3, -1.5, 6, 2); g.restore();
+    }
+    drawObjective(scr, R, rim, now);
+    // the player: an arrow in the rickshaw, a dot with a heading wedge on foot
     const cp = scr(s.position.x, s.position.z), ang = rot - (s.yaw || 0);
     g.save(); g.translate(cp[0], cp[1]); g.rotate(ang);
-    g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 6.5); g.lineTo(0, 3.2); g.lineTo(-6, 6.5); g.closePath();
-    g.fillStyle = "#ffd60a"; g.fill(); g.lineWidth = 2; g.lineJoin = "round"; g.strokeStyle = "#0a0a0a"; g.stroke(); g.restore();
+    g.fillStyle = "#ffd60a"; g.lineWidth = 2; g.lineJoin = "round"; g.strokeStyle = "#0a0a0a";
+    if (onFoot) {
+      g.beginPath(); g.moveTo(0, -10); g.lineTo(4.6, -3); g.lineTo(-4.6, -3); g.closePath(); g.stroke(); g.fill();
+      g.beginPath(); g.arc(0, 0.5, 4.4, 0, TAU); g.fill(); g.stroke();
+    } else { g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 6.5); g.lineTo(0, 3.2); g.lineTo(-6, 6.5); g.closePath(); g.fill(); g.stroke(); }
+    g.restore();
+    g.restore();
+  }
+  // story objective: a cream diamond in a saffron ring, pinned to the rim when it is off the map
+  function drawObjective(scr, R, rim, now) {
+    const o = ctx.story && ctx.story.objective;
+    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z)) return;
+    const p = scr(o.x, o.z), dx = p[0] - R, dy = p[1] - R, dd = Math.hypot(dx, dy), off = dd > rim, k = off ? rim / dd : 1;
+    const beat = ctx.calm ? 0.3 : (now * 0.9) % 1;
+    g.save(); g.translate(R + dx * k, R + dy * k);
+    g.beginPath(); g.arc(0, 0, 6 + beat * 7, 0, TAU); g.lineWidth = 2; g.strokeStyle = `rgba(255,138,31,${(1 - beat).toFixed(2)})`; g.stroke();
+    if (off) {                                                         // which way
+      g.save(); g.rotate(Math.atan2(dy, dx)); g.beginPath(); g.moveTo(11, 0); g.lineTo(6, 4); g.lineTo(6, -4); g.closePath(); g.fillStyle = "#ff8a1f"; g.fill(); g.restore();
+    }
+    g.beginPath(); g.moveTo(0, -6.5); g.lineTo(6.5, 0); g.lineTo(0, 6.5); g.lineTo(-6.5, 0); g.closePath();
+    g.lineJoin = "round"; g.lineWidth = 3.4; g.strokeStyle = "#0a0a0a"; g.stroke(); g.fillStyle = "#fff6d8"; g.fill(); g.lineWidth = 1.6; g.strokeStyle = "#ff8a1f"; g.stroke();
     g.restore();
   }
 

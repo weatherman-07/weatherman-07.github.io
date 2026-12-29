@@ -32,10 +32,10 @@ export function createUI(ctx) {
   let phase = "loading", device = ctx.touch ? "touch" : "keyboard", alive = true;
   const root = h("div", "game" + (ctx.calm ? " calm" : ""));
   root.tabIndex = -1;
-  root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Rain World, a small 3D driving game");
+  root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Rain World, a small 3D adventure on foot and by auto-rickshaw");
   root.dataset.phase = phase; root.dataset.dev = device; root.dataset.q = (ctx.quality && ctx.quality.level) || "high"; root.dataset.day = ctx.clock && ctx.clock.daylight > 0.6 ? "1" : "0";
   root.innerHTML =
-    '<canvas class="g-canvas" role="img" aria-label="3D view of a rain-soaked temple city with a yellow auto-rickshaw"></canvas>' +
+    '<canvas class="g-canvas" role="img" aria-label="3D view of a rain-soaked temple city, a young wanderer in a blue shirt and a yellow auto-rickshaw"></canvas>' +
     '<div class="g-fx" aria-hidden="true"><i class="g-speedfx"></i><i class="g-flash"></i><i class="g-blink"></i></div>' +
     '<div class="g-banners" aria-hidden="true"></div><div class="g-toasts" aria-hidden="true"></div>' +
     '<div class="g-sr" role="status" aria-live="polite"></div>';

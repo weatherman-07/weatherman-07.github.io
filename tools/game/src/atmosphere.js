@@ -164,7 +164,7 @@ export function createAtmosphere(ctx) {
   const focus = V3(), tmp = V3(), tmp2 = V3(), fwd = V3(), up = V3(0, 1, 0), basisR = V3(), basisU = V3(), snapT = V3(), keyV = V3();
   const sunNdc = V3();
   let boostSm = 0, first = true, wSun = 0, wMoon = 0, keyI = 0;
-  const focusPos = () => (ctx.vehicle && ctx.vehicle.state ? ctx.vehicle.state.position : camera.position);
+  const focusPos = () => { const f = ctx.focus || (ctx.vehicle && ctx.vehicle.state); return f && f.position ? f.position : camera.position; };
   const heightAt = (x, z) => (ctx.world && ctx.world.heightAt ? ctx.world.heightAt(x, z) : 0);
 
   // key light follows the focus; its position is snapped to whole shadow texels in light space (no shimmer while driving)
@@ -270,7 +270,7 @@ export function createAtmosphere(ctx) {
 
   function updatePost() {
     if (!post) return;
-    const clk = getClock(), U = post.U, dayF = clk.daylight, fv = flashVis, veh = ctx.vehicle && ctx.vehicle.state;
+    const clk = getClock(), U = post.U, dayF = clk.daylight, fv = flashVis, veh = ctx.player && ctx.player.state && ctx.player.state.mode === "foot" ? null : ctx.vehicle && ctx.vehicle.state;      // speed effects only while driving
     const speed = veh ? clamp((veh.speed || 0) / 110, 0, 1) : 0, boosting = veh && veh.boosting ? 1 : 0;
     boostSm += (boosting - boostSm) * 0.12;
     U.uTime.value = (performance.now() % 100000) / 1000;
@@ -316,10 +316,10 @@ export function createAtmosphere(ctx) {
       const L = lightning.update(dt, envOpts);
       state.flash = L.level;
       applyLook(dt);
-      // shelter: five cheap upward rays around the vehicle a few times per second; under a real roof (not a lantern string) rain thins out
+      // shelter: five cheap upward rays around the player a few times per second; under a real roof (not a lantern string) rain thins out
       if ((shelterClock -= dt) <= 0) {
         shelterClock = 0.12; shelterTarget = 0;
-        if (ctx.physics && ctx.physics.raycast && ctx.vehicle) {
+        if (ctx.physics && ctx.physics.raycast) {
           let hits = 0;
           try {
             for (let i = 0; i < 5; i++) {

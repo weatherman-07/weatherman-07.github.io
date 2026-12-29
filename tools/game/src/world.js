@@ -24,7 +24,7 @@ const DEV = typeof location !== "undefined" && location.hostname === "localhost"
 
 export async function createWorld(ctx) {
   const T0 = performance.now(), lap = (n) => { if (DEV) console.info("[world] " + n + " " + Math.round(performance.now() - T0) + " ms"); };
-  const { RAPIER } = ctx, ui = ctx.ui, level = (ctx.quality && ctx.quality.level) || "high";
+  const { RAPIER } = ctx, ui = ctx.ui, level = (ctx.quality && (ctx.quality.scenery || ctx.quality.level)) || "high";
   const prog = (p, t) => { try { ui && ui.setLoading && ui.setLoading(p, t); } catch (e) { /* ui is optional */ } };
   const group = new THREE.Group(); group.name = "world"; ctx.scene.add(group);
   const sh = createShared(), colliders = [], lampHandles = [], disposers = [], updaters = [], keepOut = [];

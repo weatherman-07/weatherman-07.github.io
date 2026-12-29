@@ -43,7 +43,7 @@ const opts = {
 // left arm keeps the manuscript close while calm (reactions keep their own arms); the shikha swings with the gait
 function pose(a, rot, dt) {
   const n = a.pup.spec.names, st = a.state;
-  a.cradle = damp(a.cradle === undefined ? 1 : a.cradle, st === "walk" || st === "idle" || st === "watch" || st === "dodge" ? 1 : 0, 9, dt);
+  a.cradle = damp(a.cradle === undefined ? 1 : a.cradle, st === "walk" || st === "idle" || st === "watch" || st === "dodge" || st === "chat" ? 1 : 0, 9, dt);
   const w = a.cradle, s = n.shL * 3, e = n.elL * 3;
   rot[s] += (ARM - rot[s]) * w; rot[s + 2] += (TUCK - rot[s + 2]) * w; rot[e] += (FOREARM - rot[e]) * w;
   rot[n.shikha * 3 + 2] = Math.sin(a.ph) * 0.11 * a.wk + Math.sin(a.t * 1.6) * 0.035;

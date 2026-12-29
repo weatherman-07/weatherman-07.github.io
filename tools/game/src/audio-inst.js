@@ -1,7 +1,7 @@
 // Synthesised instruments shared by the sfx and music modules (owner: audio agent). Every function schedules one voice
 // starting at audio time `t`, connects it to `dest`, and returns the time it is finished. No files: additive / modal
 // synthesis, a couple of PeriodicWaves, and one OfflineAudioContext pre-render for the tanpura strings.
-import { clamp, rr, G, F, O, pan, perc, swell, shot, tick, ring, curveBuzz } from "./audio-util.js";
+import { clamp, rr, G, F, O, pan, perc, swell, shot, loopAt, tick, ring, curveBuzz } from "./audio-util.js";
 
 export const BAR = [1, 2.756, 5.404, 8.933];     // free-free bar / tube partials: wind chimes, glockenspiel, "ting"
 export const SA = 146.83;                         // the tanpura is tuned to D3
@@ -117,6 +117,26 @@ export function sitar(env, dest, t, f, dur, amp, o = {}) {   // o: { pan, meend 
   perc(g.gain, t, amp, 0.004, dec); os.start(t); os.stop(t + dec + 0.1);
   tick(env, pn, t, 3300, 1.3, 0.035, amp * 0.4);                                                                              // mizrab strike
   return t + dec;
+}
+
+// ------------------------------------------------------------------------------------------------ conch (shankh)
+// two detuned saws and a sub-octave square through an opening low-pass and a nasal shell resonance, lip-buzz noise, a slow swell and vibrato
+export function conch(env, D, t, f0, dur, amp, o = {}) {
+  const { ac, noise } = env;
+  const rel = o.rel || Math.min(1.6, dur * 0.35), atk = o.atk || Math.min(0.8, dur * 0.2), tot = dur + rel;
+  const flt = F(ac, "lowpass", 520, 1.2), res = F(ac, "peaking", 3 * f0, 2.4, 8), g = G(ac, 0), vg = G(ac, 0), vib = O(ac, "sine", 5.1);
+  vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(10, t + 1.3); vib.connect(vg); vib.start(t); vib.stop(t + tot + 0.1);   // vibrato (cents) grows in
+  for (const [type, mul, lv] of [["sawtooth", 1, 1], ["sawtooth", 1.0045, 0.8], ["square", 0.5, 0.3]]) {
+    const os = O(ac, type, f0 * mul), og = G(ac, lv * 0.5);
+    os.frequency.setValueAtTime(f0 * mul * 0.92, t); os.frequency.exponentialRampToValueAtTime(f0 * mul, t + 0.4);   // the lips find the note
+    if (o.sag) os.frequency.exponentialRampToValueAtTime(f0 * mul * o.sag, t + tot);
+    vg.connect(os.detune); os.connect(og); og.connect(flt); os.start(t); os.stop(t + tot + 0.1);
+  }
+  flt.frequency.setValueAtTime(520, t); flt.frequency.linearRampToValueAtTime(2300, t + dur * 0.55); flt.frequency.linearRampToValueAtTime(900, t + tot);
+  const nz = loopAt(ac, noise.white, t, tot + 0.1), nb = F(ac, "bandpass", f0 * 3.3, 1.8), ng = G(ac, 0.05); nz.connect(nb); nb.connect(ng); ng.connect(res);
+  flt.connect(res); res.connect(g); g.connect(D);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + atk); g.gain.linearRampToValueAtTime(amp * 1.12, t + dur * 0.6); g.gain.linearRampToValueAtTime(amp * 0.9, t + dur); g.gain.linearRampToValueAtTime(0, t + tot);
+  return t + tot;
 }
 
 // ------------------------------------------------------------------------------------------------ tanpura strings

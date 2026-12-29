@@ -84,6 +84,12 @@ const say = (a, env, key, kind = "say", force = false) => {
 };
 function setState(a, st, dur = 0) { a.state = st; a.st = dur; }
 function toWeights(a, k) { for (const q of KEYS) a.wt[q] = q === k ? 1 : 0; }
+// blend the arm keyframes towards one pose (also used by life-talk.js while a pandit is in conversation)
+export function blendPandit(a, k, dt) {
+  toWeights(a, k);
+  let sum = 0; for (let i = 0; i < KEYS.length; i++) { const q = KEYS[i]; a.w[q] = damp(a.w[q], a.wt[q], 7, dt); sum += a.w[q]; }
+  if (sum > 0.001) for (let i = 0; i < KEYS.length; i++) a.w[KEYS[i]] /= sum;
+}
 
 function startPresent(a, env, first) {
   a.first = first; setState(a, "present", 2.3); a.goalX = a.stepX; a.goalZ = a.stepZ;
@@ -166,6 +172,7 @@ function thinkPandit(a, env, dt) {
 function onEventPandit(a, env, name, d) {
   if (name === "zoneEnter") { if (d && d.zone && d.zone.index === a.zoneIndex) a.evt = { first: !!d.first }; }
   else if (name === "cleared") { setState(a, "cheer", 3 + env.rng.f() * 1.5); a.goalX = a.stepX; a.goalZ = a.stepZ; say(a, env, "cleared", "shout", true); env.sound("pandit", a, true); }
+  else if (name === "wave") { if (a.dCar < 20 && a.state !== "present" && a.state !== "bless") { setState(a, "greet"); a.greeted = false; a.greetCool = 0; a.goalX = a.stepX; a.goalZ = a.stepZ; say(a, env, "greet", "say", true); env.sound("pandit", a, true); a.greeted = true; } }
   else if (name === "showStart") { a.spectate = true; }
   else if (name === "showEnd") { a.spectate = false; }
   else if (name === "burst") {
@@ -202,6 +209,7 @@ function posePandit(a, env, dt) {
   rot[I.head * 3] = -0.42 * w.read * (1 - a.up) + 0.08 * a.up + a.lookP - 0.12 * w.namaste + nod;
   rot[I.head * 3 + 1] += a.look * 0.75; rot[I.torso * 3 + 1] += a.look * 0.2; rot[I.head * 3 + 2] = 0.04 * Math.sin(t * 0.9 + a.t0);
   scl[I.head * 3] = scl[I.head * 3 + 1] = scl[I.head * 3 + 2] = 1.1;
+  if (a.convo && a.convo.active && a.convo.g === 8) rot[I.head * 3 + 2] += Math.sin(t * 8.5) * 0.17;     // the head wobble that means "yes, yes"
   const sm = a.sm, k = 1 - Math.exp(-16 * Math.min(dt, 0.1)), nj = P.spec.nJ * 3;
   for (let i = 3; i < nj; i++) { sm[i] += (rot[i] - sm[i]) * k; rot[i] = sm[i]; }
 }

@@ -5,27 +5,43 @@ import * as THREE from "three";
 import { Mesher, finish, mulberry32, sstep, lerp, clamp, TAU } from "./world-util.js";
 import { L, ZONES, WL, ROADS, ARENA, ARENA_AXIS, ARENA_GATES, COL, arenaAt } from "./world-layout.js";
 import { C } from "./world-gopuram.js";
+import { getWind, WIND_PARS } from "./world-wind.js";
+import { soup } from "./world-foliage.js";
 
 const proto = (seed) => new Mesher({ ground: () => -999, seed, def: { jit: 0, aob: 0, gao: 0, dirt: 0, vari: 0, moss: 0, wet: 0, bev: 0 } });
 const W = 0xffffff, STEM = 0x2c5a24, LEAF = 0x2a5a22, LEAF2 = 0x336a2a;
 
-function flowerMaterial(sh, amp = "0.12") {
+// how the flowers move; wp = world position, ip_ = instance origin
+const MOVE = {
+  plant: `float h_ = max(wp.y - ip_.y, 0.0); wp.xz += lean_ * h_ * 0.26; wp.xz += sin(uTime * 4.1 + dot(transformed, vec3(8.0, 5.0, 7.0)) + ph_) * 0.022 * h_ * (0.3 + uWind.z);
+    wp.xz += vec2(sin(uTime * 2.1 + ph_ * 2.0 + transformed.y * 3.0), cos(uTime * 1.7 + ph_ * 3.0 + transformed.x * 3.0)) * 0.02 * min(h_, 1.0);
+    wp.xyz = plantBend(wp.xyz, ip_.xz, min(h_, 1.0));`,
+  tree: `float h_ = max(wp.y - ip_.y, 0.0) / 3.5; wp.xz += lean_ * h_ * h_ * 0.16; wp.xyz += sin(uTime * 3.6 + dot(transformed, vec3(8.0, 5.0, 7.0)) + ph_) * 0.014 * uWind.z * h_;`,
+  hang: `wp.xz += lean_ * 0.07;`,
+  still: ``,
+};
+function flowerMaterial(env, mode) {
+  const wind = getWind(env);
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.8 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.uTime = sh.U.uTime; s.uniforms.uDay = sh.U.uDay;
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aMask; attribute vec3 aTint; varying float vMask; varying vec3 vTint; uniform float uTime;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>
-      vMask = aMask; vTint = aTint; vec3 ip_ = vec3(instanceMatrix[3]); float ph_ = ip_.x * 0.21 + ip_.z * 0.17;
-      float hh_ = max(position.y, 0.0), amp_ = hh_ * ${amp};
-      transformed.x += sin(uTime * 1.7 + ph_ + position.y * 2.0) * amp_ + sin(uTime * 3.3 + ph_ * 2.0) * amp_ * 0.3; transformed.z += cos(uTime * 1.4 + ph_ * 1.3) * amp_ * 0.8;`);
+    Object.assign(s.uniforms, wind.U);
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aMask; attribute vec3 aTint; varying float vMask; varying vec3 vTint;\n" + WIND_PARS)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMask = aMask; vTint = aTint;")
+      .replace("#include <project_vertex>", `
+      vec4 wp = instanceMatrix * vec4(transformed, 1.0); vec3 ip_ = instanceMatrix[3].xyz;
+      float ph_ = ip_.x * 0.21 + ip_.z * 0.17; vec2 lean_ = windLean(ip_.xz, ph_);
+      { ${MOVE[mode]} }
+      vec4 mvPosition = modelViewMatrix * wp;
+      gl_Position = projectionMatrix * mvPosition;`);
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vMask; varying vec3 vTint; uniform float uDay;")
-      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vTint, vMask);")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vTint * (0.25 + 0.75 * diffuseColor.r), vMask);")
+      .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);")   // petals and leaves keep their rounded normals
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vTint * vMask * 0.45 * (1.0 - 0.85 * uDay);");
   };
-  m.customProgramCacheKey = () => "wflower" + amp;
+  m.customProgramCacheKey = () => "wflower-" + mode;
   return m;
 }
-const withMask = (g) => { const c = g.attributes.color, a = new Float32Array(c.count); for (let i = 0; i < c.count; i++) a[i] = c.getX(i) > 0.8 && c.getY(i) > 0.8 && c.getZ(i) > 0.8 ? 1 : 0; g.setAttribute("aMask", new THREE.BufferAttribute(a, 1)); return g; };
+const withMask = (g) => { const c = g.attributes.color, a = new Float32Array(c.count); for (let i = 0; i < c.count; i++) a[i] = c.getX(i) > 0.5 && c.getY(i) > 0.5 && c.getZ(i) > 0.5 ? 1 : 0; g.setAttribute("aMask", new THREE.BufferAttribute(a, 1)); return g; };
 const col = (h) => new THREE.Color(h);
 
 function marigoldGeo() {
@@ -34,16 +50,47 @@ function marigoldGeo() {
   for (let k = 0; k < 4; k++) { const a = k / 4 * TAU; m.quad([0, 0.02, 0], [Math.cos(a) * 0.3, 0.2, Math.sin(a) * 0.3], [Math.cos(a + 0.4) * 0.34, 0.12, Math.sin(a + 0.4) * 0.34], [Math.cos(a + 0.2) * 0.12, 0.02, Math.sin(a + 0.2) * 0.12], LEAF2, {}); }
   return withMask(m.build());
 }
-function wildGeo() {
-  const m = proto(3), r = mulberry32(4);
-  for (let k = 0; k < 2; k++) { const a = r() * TAU, d = r() * 0.2, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.3 + r() * 0.3; m.cyl(x, 0, z, 0.008, 0.012, h, 3, STEM, { noTop: true, noBot: true }); m.sph(x, h, z, 0.055, 0.04, 0.055, W, {}, 4, 2); }
-  return withMask(m.build());
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const UPV = new THREE.Vector3(0, 1, 0);
+const PETAL = new THREE.Color(1, 1, 1), THROAT = new THREE.Color(0.55, 0.55, 0.55), POLLEN = new THREE.Color(0xd89a10);
+// an open five-petalled flower facing n
+function blossom(s, c, n, r, turn = 0) {
+  const u = V(0, 0, 0).crossVectors(n, Math.abs(n.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0)).normalize(), v = V(0, 0, 0).crossVectors(n, u);
+  const at = (a, d, lift) => c.clone().addScaledVector(u, Math.cos(a) * d).addScaledVector(v, Math.sin(a) * d).addScaledVector(n, lift);
+  for (let k = 0; k < 5; k++) {
+    const a = turn + k * TAU / 5, l = at(a - 0.55, r * 0.75, r * 0.22), t = at(a, r * 1.1, r * 0.3), rr = at(a + 0.55, r * 0.75, r * 0.22);
+    for (const [p, col] of [[c, THROAT], [l, PETAL], [t, PETAL], [c, THROAT], [t, PETAL], [rr, PETAL]]) s.vert(p, n, col);
+  }
+  for (let k = 0; k < 3; k++) { s.vert(at(turn + k * TAU / 3, r * 0.22, r * 0.12), n, POLLEN); s.vert(at(turn + (k + 1) * TAU / 3, r * 0.22, r * 0.12), n, POLLEN); s.vert(c.clone().addScaledVector(n, r * 0.45), n, POLLEN); }
 }
-function bushGeo() {
-  const m = proto(5), r = mulberry32(6);
-  m.sph(0, 0.72, 0, 1.0, 0.78, 1.0, 0x20481f, { aob: 0.3 }, 7, 4);
-  for (let k = 0; k < 10; k++) { const a = r() * TAU, e = 0.25 + r() * 1.0, rx = Math.cos(a) * Math.cos(e) * 1.02, rz = Math.sin(a) * Math.cos(e) * 1.02; m.sph(rx, 0.72 + Math.sin(e) * 0.8, rz, 0.17, 0.12, 0.17, W, {}, 4, 2); }
-  return withMask(m.build());
+// a pointed leaf from p along d (length l, half width w), lit with normal n
+function leafBlade(s, p, d, l, w, n, ca, cb) {
+  const side = V(0, 0, 0).crossVectors(d, n).normalize(), mid = p.clone().addScaledVector(d, l * 0.38).addScaledVector(n, w * 0.45), tip = p.clone().addScaledVector(d, l), a = mid.clone().addScaledVector(side, w), b = mid.clone().addScaledVector(side, -w);
+  for (const [q, c] of [[p, ca], [a, ca], [tip, cb], [p, ca], [tip, cb], [b, ca]]) s.vert(q, n, c);
+}
+function wildGeo() {
+  const s = soup(), r = mulberry32(4), stem = col(STEM), leafC = col(0x3f7a2c);
+  for (let k = 0; k < 4; k++) {
+    const a = r() * TAU, d = r() * 0.24, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.22 + r() * 0.3, lx = (r() - 0.5) * 0.14, lz = (r() - 0.5) * 0.14, top = V(x + lx, h, z + lz);
+    for (const [p, c] of [[V(x - 0.008, 0, z), stem], [V(x + 0.008, 0, z), stem], [top, leafC]]) s.vert(p, V(0, 1, 0), c);
+    blossom(s, top, V(lx * 2, 1, lz * 2).normalize(), 0.055 + r() * 0.02, r() * 6);
+    leafBlade(s, V(x, 0.02, z), V(Math.cos(a + 1.3), 0.8, Math.sin(a + 1.3)).normalize(), 0.18 + r() * 0.1, 0.022, V(0, 1, 0), stem, leafC);
+  }
+  return withMask(s.build());
+}
+function bushGeo(lo) {   // used by the low setting
+  const s = soup(), r = mulberry32(6), dark = col(0x1d421a), mid = col(0x2f6426), pale = col(0x5c9c38), nL = lo ? 60 : 230;
+  const core = new THREE.IcosahedronGeometry(0.4, 1), p = core.attributes.position, q = V(0, 0, 0);
+  for (let i = 0; i < p.count; i++) { q.fromBufferAttribute(p, i); s.vert(V(q.x, 0.62 + q.y * 0.8, q.z), q.clone().normalize(), dark); }
+  core.dispose();
+  const shell = (k, n) => { const y = 1 - 1.55 * (k + 0.2) / n, rr = Math.sqrt(Math.max(0, 1 - y * y)), a = k * 2.39996 + r() * 0.7; return V(Math.cos(a) * rr, y, Math.sin(a) * rr); };
+  for (let k = 0; k < nL; k++) {
+    const d = shell(k, nL), rad = 0.48 + r() * 0.55, at = V(d.x * rad, 0.66 + d.y * rad * 0.82, d.z * rad), n = V(d.x, d.y + 0.45, d.z).normalize();
+    const dir = V(r() - 0.5, r() - 0.5, r() - 0.5).addScaledVector(d, 0.45).normalize(), t = sstep(-0.5, 0.9, d.y), c = dark.clone().lerp(mid, 0.35 + 0.65 * t);
+    leafBlade(s, at, dir, (lo ? 0.4 : 0.27) + r() * 0.14, (lo ? 0.14 : 0.072) + r() * 0.025, n, c, c.clone().lerp(pale, t * 0.8));
+  }
+  for (let k = 0; k < (lo ? 8 : 16); k++) { const d = shell(k, lo ? 8 : 16), rad = 1.02 + r() * 0.1; blossom(s, V(d.x * rad, 0.68 + d.y * rad * 0.82, d.z * rad), V(d.x, d.y + 0.3, d.z).normalize(), 0.11 + r() * 0.04, r() * 6); }
+  return withMask(s.build());
 }
 function bougainGeo() {
   const m = proto(7), r = mulberry32(8);
@@ -51,12 +98,16 @@ function bougainGeo() {
   return withMask(m.build());
 }
 function frangiGeo() {
-  const m = proto(9), r = mulberry32(10);
-  m.tube([[0, 0, 0], [0.1, 1.2, 0.05], [0.0, 2.2, -0.1]], 0.2, 0.13, 5, 0x6e665a, { steps: 4 });
-  for (let k = 0; k < 4; k++) { const a = k / 4 * TAU + 0.4, dx = Math.cos(a), dz = Math.sin(a); m.tube([[0, 2.0, -0.1], [dx * 0.7, 2.7, dz * 0.7 - 0.1], [dx * 1.5, 3.2, dz * 1.5 - 0.1]], 0.1, 0.05, 4, 0x6e665a, { steps: 3 });
-    for (let j = 0; j < 2; j++) { const lx = dx * (1.2 + j * 0.4), lz = dz * (1.2 + j * 0.25) - 0.1; m.sph(lx, 3.0 + j * 0.12, lz, 0.55, 0.14, 0.2, 0x2f5f2a, { rz: dx * 0.3, ry: -a }, 5, 3); }
-    for (let j = 0; j < 3; j++) { const lx = dx * (1.1 + r() * 0.8) + (r() - 0.5) * 0.4, lz = dz * (1.1 + r() * 0.8) + (r() - 0.5) * 0.4 - 0.1; m.cyl(lx, 3.15 + r() * 0.3, lz, 0.17, 0.12, 0.03, 5, W, {}); } }
-  return withMask(m.build());
+  const m = proto(9), r = mulberry32(10), ends = [];
+  m.tube([[0, 0, 0], [0.1, 1.2, 0.05], [0.0, 2.2, -0.1]], 0.2, 0.13, 6, 0x6e665a, { steps: 4 });
+  for (let k = 0; k < 5; k++) { const a = k / 5 * TAU + 0.4, dx = Math.cos(a), dz = Math.sin(a), l = k === 4 ? 0.45 : 1; m.tube([[0, 2.0, -0.1], [dx * 0.7 * l, 2.7, dz * 0.7 * l - 0.1], [dx * 1.4 * l, 3.2 + (1 - l), dz * 1.4 * l - 0.1]], 0.1, 0.05, 4, 0x6e665a, { steps: 3 }); ends.push([dx * 1.4 * l, 3.2 + (1 - l), dz * 1.4 * l - 0.1]); }
+  const s = soup(); s.add(m.build());
+  const a0 = col(0x24521f), a1 = col(0x559438);
+  for (const [x, y, z] of ends) {
+    for (let j = 0; j < 17; j++) { const a = j * 2.39996, up = 0.55 - (j / 17) * 0.8, d = V(Math.cos(a), up, Math.sin(a)).normalize(); leafBlade(s, V(x, y - j * 0.012, z), d, 0.55 + r() * 0.22, 0.11, V(d.x * 0.4, 1, d.z * 0.4).normalize(), a0, a1.clone().multiplyScalar(0.85 + r() * 0.3)); }
+    for (let j = 0; j < 6; j++) { const a = r() * TAU, d = r() * 0.3; blossom(s, V(x + Math.cos(a) * d, y + 0.18 + r() * 0.2, z + Math.sin(a) * d), V(Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5).normalize(), 0.09 + r() * 0.025, r() * 6); }
+  }
+  return withMask(s.build());
 }
 function lotusLeafGeo() { const m = proto(11); m.cyl(0, 0, 0, 0.55, 0.62, 0.025, 11, 0x2d6a38, {}); m.cyl(0, 0.0, 0, 0.12, 0.12, 0.05, 6, 0x3a7a44, {}); return withMask(m.build()); }
 function lotusFlowerGeo() {
@@ -65,11 +116,156 @@ function lotusFlowerGeo() {
   m.cyl(0, 0.5, 0, 0.04, 0.04, 0.12, 6, 0xd8a52a, {});
   return withMask(m.build());
 }
-function beadGeo() { const m = proto(13); m.sph(0, 0, 0, 0.11, 0.08, 0.11, W, {}, 4, 2); return withMask(m.build()); }
+// ---------- the fuller plants of the medium and high settings (low keeps the cheap shapes above) ----------
+const INNER = new THREE.Color(0.74, 0.74, 0.74);
+// a rounded, curved leaf from p along d (length l, half width w) facing f, lit with normal n: four triangles
+function curvedLeaf(s, p, d, l, w, f, n, ca, cb) {
+  const side = V(0, 0, 0).crossVectors(d, f).normalize(), cm = ca.clone().lerp(cb, 0.45);
+  const at = (t, sw, lift) => p.clone().addScaledVector(d, l * t).addScaledVector(side, w * sw).addScaledVector(f, lift);
+  const nl = n.clone().addScaledVector(side, 0.4).normalize(), nr = n.clone().addScaledVector(side, -0.4).normalize(), nt = n.clone().addScaledVector(d, 0.45).normalize();
+  const a = [p, n, ca], l1 = [at(0.3, 0.92, w * 0.3), nl, cm], r1 = [at(0.3, -0.92, w * 0.3), nr, cm], l2 = [at(0.68, 0.74, w * 0.2), nl, cb], r2 = [at(0.68, -0.74, w * 0.2), nr, cb], t = [at(1, 0, -l * 0.12), nt, cb];
+  for (const v of [a, l1, r1, l1, l2, r1, r1, l2, r2, l2, t, r2]) s.vert(v[0], v[1], v[2]);
+}
+// a flower with five broad, cupped petals; layered adds a second, smaller whorl inside
+function rosette(s, c, n, r, turn = 0, layered = false) {
+  const u = V(0, 0, 0).crossVectors(n, Math.abs(n.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0)).normalize(), v = V(0, 0, 0).crossVectors(n, u);
+  const at = (a, d, lift) => c.clone().addScaledVector(u, Math.cos(a) * d).addScaledVector(v, Math.sin(a) * d).addScaledVector(n, lift);
+  const cup = (a) => n.clone().addScaledVector(u, -Math.cos(a) * 0.35).addScaledVector(v, -Math.sin(a) * 0.35).normalize();
+  for (let k = 0; k < 5; k++) {
+    const a = turn + k * TAU / 5, m = cup(a), A = at(a - 0.64, r * 0.74, r * 0.2), T = at(a - 0.25, r * 1.08, r * 0.3), U = at(a + 0.25, r * 1.08, r * 0.3), B = at(a + 0.64, r * 0.74, r * 0.2);
+    for (const [p, q] of [[A, T], [T, U], [U, B]]) { s.vert(c, n, THROAT); s.vert(p, m, PETAL); s.vert(q, m, PETAL); }
+  }
+  if (layered) for (let k = 0; k < 5; k++) {
+    const a = turn + (k + 0.5) * TAU / 5, m = cup(a), base = at(a, 0, r * 0.12), A = at(a - 0.55, r * 0.46, r * 0.36), T = at(a, r * 0.68, r * 0.5), B = at(a + 0.55, r * 0.46, r * 0.36);
+    for (const [p, q] of [[A, T], [T, B]]) { s.vert(base, n, THROAT); s.vert(p, m, INNER); s.vert(q, m, PETAL); }
+  }
+  const lift = layered ? 0.32 : 0.1;
+  for (let k = 0; k < 3; k++) { s.vert(at(turn + k * TAU / 3, r * 0.2, r * lift), n, POLLEN); s.vert(at(turn + (k + 1) * TAU / 3, r * 0.2, r * lift), n, POLLEN); s.vert(c.clone().addScaledVector(n, r * (lift + 0.45)), n, POLLEN); }
+}
+// a marigold pom-pom: a coarse sphere with every corner pushed in or out, the dips a little darker
+function ruffled(rx, ry, ws, hs) {
+  const g = new THREE.SphereGeometry(1, ws, hs); g.scale(rx, ry, rx); g.deleteAttribute("uv");
+  const p = g.attributes.position, c = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3); g.setAttribute("color", c);
+  for (let i = 0; i < p.count; i++) {   // the offset depends only on the position, so shared corners move together and no seam opens
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), h = Math.sin(Math.round(x * 500) * 12.9898 + Math.round(y * 500) * 78.233 + Math.round(z * 500) * 37.719) * 43758.5453, f = h - Math.floor(h);
+    const k = 0.78 + f * 0.48, shade = 0.54 + 0.46 * f; p.setXYZ(i, x * k, y * k, z * k); c.setXYZ(i, shade, shade, shade);
+  }
+  g.computeVertexNormals(); return g;
+}
+// a marigold head: whorls of ragged petals, deeper in colour towards the heart
+function pom(s, c, r, rnd) {
+  const deep = new THREE.Color(0.52, 0.52, 0.52), body = new THREE.Color(0.8, 0.8, 0.8);
+  for (const [e, n, len, turn] of [[-0.2, 8, 1.0, 0], [0.28, 8, 1.02, 0.4], [0.75, 6, 0.9, 0.1], [1.2, 4, 0.72, 0.7]]) for (let k = 0; k < n; k++) {
+    const a = turn + k / n * TAU, d = V(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)), side = V(-Math.sin(a), 0, Math.cos(a)), up = V(0, 0, 0).crossVectors(side, d);
+    const at = (l, w, h) => c.clone().addScaledVector(d, r * l).addScaledVector(side, r * w).addScaledVector(up, r * h);
+    const base = at(0.15, 0, 0), L = at(len * 0.9, 0.42, (rnd() - 0.5) * 0.4), R = at(len * 0.9, -0.42, (rnd() - 0.5) * 0.4), tip = at(len * (0.95 + rnd() * 0.22), 0, (rnd() - 0.3) * 0.3), m = V(d.x, d.y + 0.55, d.z).normalize();
+    s.vert(base, m, deep); s.vert(L, m, body); s.vert(tip, m, PETAL); s.vert(base, m, deep); s.vert(tip, m, PETAL); s.vert(R, m, body);
+  }
+}
+function marigoldFine() {
+  const s = soup(), stems = proto(1), r = mulberry32(2), heads = [], la = col(0x24521f), lb = col(0x4c8c34);
+  for (let k = 0; k < 5; k++) { const a = r() * TAU, d = k ? 0.1 + r() * 0.22 : 0.02, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.28 + r() * 0.2; stems.cyl(x, 0, z, 0.012, 0.016, h, 3, STEM, { noTop: true, noBot: true }); heads.push([x, h + 0.02, z, 0.8 + r() * 0.35]); }
+  s.add(stems.build());
+  for (const [x, y, z, k] of heads) pom(s, V(x, y, z), 0.105 * k, r);
+  for (let k = 0; k < 14; k++) {
+    const a = k * 2.39996, d = V(Math.cos(a), 0.5 + r() * 0.8, Math.sin(a)).normalize(), f = V(-d.x * d.y, 1 - d.y * d.y, -d.z * d.y).normalize();
+    curvedLeaf(s, V(d.x * 0.05, 0.02 + r() * 0.22, d.z * 0.05), d, 0.2 + r() * 0.13, 0.04 + r() * 0.015, f, V(d.x * 0.5, 1, d.z * 0.5).normalize(), la, lb);
+  }
+  return withMask(s.build());
+}
+function wildFine() {
+  const s = soup(), r = mulberry32(4), stem = col(STEM), leafC = col(0x3f7a2c);
+  for (let k = 0; k < 4; k++) {
+    const a = r() * TAU, d = r() * 0.24, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.22 + r() * 0.3, lx = (r() - 0.5) * 0.14, lz = (r() - 0.5) * 0.14, top = V(x + lx, h, z + lz);
+    for (const [p, c] of [[V(x - 0.008, 0, z), stem], [V(x + 0.008, 0, z), stem], [top, leafC]]) s.vert(p, V(0, 1, 0), c);
+    rosette(s, top, V(lx * 2, 1, lz * 2).normalize(), 0.052 + r() * 0.02, r() * 6);
+    for (const turn of [1.3, -1.9]) { const dir = V(Math.cos(a + turn), 0.55 + r() * 0.6, Math.sin(a + turn)).normalize(); curvedLeaf(s, V(x, 0.02, z), dir, 0.14 + r() * 0.1, 0.024, V(0, 1, 0), V(0, 1, 0), stem, leafC); }
+  }
+  return withMask(s.build());
+}
+// a dense round bush: two shells of overlapping leaves over a small dark core, sprigs breaking the outline, blooms in threes
+function bushFine(medium) {
+  const s = soup(), r = mulberry32(6), dark = col(0x20471d), mid = col(0x2f6427), pale = col(0x558e32), nL = medium ? 220 : 330, nB = medium ? 10 : 14;
+  const core = new THREE.IcosahedronGeometry(0.46, 1), p = core.attributes.position, q = V(0, 0, 0);
+  for (let i = 0; i < p.count; i++) { q.fromBufferAttribute(p, i); s.vert(V(q.x, 0.6 + q.y * 0.8, q.z), q.clone().normalize(), dark); }
+  core.dispose();
+  const shell = (k, n, depth) => { const y = 1 - depth * (k + 0.5) / n, rr = Math.sqrt(Math.max(0, 1 - y * y)), a = k * 2.39996 + r() * 0.5; return V(Math.cos(a) * rr, y, Math.sin(a) * rr); };
+  const lobe = (d) => 1 + 0.13 * Math.sin(d.x * 5.1 + 1.3) * Math.sin(d.z * 4.3 - 0.7) + 0.09 * Math.sin(d.y * 6 + d.x * 3);
+  const place = (d, rad) => V(d.x * rad, 0.66 + d.y * rad * 0.82, d.z * rad);
+  const leaf = (d, rad, out, deep) => {
+    const dir = V(r() - 0.5, r() - 0.5, r() - 0.5); dir.addScaledVector(d, -dir.dot(d)).normalize().addScaledVector(d, out); dir.y -= 0.22; dir.normalize();
+    const face = d.clone().addScaledVector(dir, -d.dot(dir)).normalize(), n = V(d.x, Math.max(d.y, -0.05) + 0.55, d.z).addScaledVector(face, 0.45).normalize();
+    const t = sstep(-0.9, 0.9, d.y), c = dark.clone().lerp(mid, deep ? 0.15 + 0.3 * t : 0.45 + 0.55 * t).multiplyScalar(0.85 + r() * 0.3), l = 0.23 + r() * 0.11;
+    curvedLeaf(s, place(d, rad).addScaledVector(dir, -l * 0.45), dir, l, 0.063 + r() * 0.022, face, n, c, c.clone().lerp(pale, deep ? 0.15 : t * 0.75));
+  };
+  for (let k = 0; k < nL; k++) { const d = shell(k, nL, 1.62), deep = k % 4 === 0; leaf(d, (deep ? 0.56 + r() * 0.14 : 0.76 + r() * 0.2) * lobe(d), 0.4, deep); }
+  for (let k = 0; k < 26; k++) { const d = shell(k, 26, 1.4); leaf(d, (1.0 + r() * 0.08) * lobe(d), 0.9 + r() * 0.7, false); }
+  for (let k = 0; k < nB; k++) {
+    const d = shell(k, nB, 1.35), n = V(d.x, d.y + 0.35, d.z).normalize(), c = place(d, (1.02 + r() * 0.07) * lobe(d));
+    rosette(s, c, n, 0.125 + r() * 0.035, r() * 6, true);
+    const u = V(0, 0, 0).crossVectors(n, UPV).normalize(), v = V(0, 0, 0).crossVectors(n, u), a0 = r() * TAU;
+    for (const a of [a0, a0 + 2.3]) {
+      const c2 = c.clone().addScaledVector(u, Math.cos(a) * 0.17).addScaledVector(v, Math.sin(a) * 0.17).addScaledVector(n, -0.035);
+      rosette(s, c2, n.clone().addScaledVector(u, Math.cos(a) * 0.6).addScaledVector(v, Math.sin(a) * 0.6).normalize(), 0.066 + r() * 0.024, r() * 6);
+    }
+  }
+  return withMask(s.build());
+}
+// bougainvillea: a draped mass of small leaves and three-bract flower heads, longer in some places than others (instances are stretched downwards)
+function bougainFine() {
+  const s = soup(), r = mulberry32(8), la = col(0x24521f), lb = col(0x559438), out = V(0, 0.45, 1).normalize();
+  const drape = () => { const x = (r() - 0.5) * 1.85, low = 0.4 + 0.3 * (1 + Math.sin(x * 5.3 + 2)) * (1 - Math.abs(x) * 0.35), t = Math.pow(r(), 1.15); return V(x, 0.12 - t * (low + 0.12), 0.05 + (1 - t * 0.7) * r() * 0.26); };
+  for (let k = 0; k < 42; k++) {
+    const d = V(r() - 0.5, -0.25 - r() * 0.6, 0.35 + r() * 0.4).normalize(), f = V(0, 0.4, 1).addScaledVector(d, -d.dot(V(0, 0.4, 1))).normalize();
+    curvedLeaf(s, drape(), d, 0.17 + r() * 0.08, 0.058 + r() * 0.02, f, out, la, lb);
+  }
+  for (let k = 0; k < 50; k++) {
+    const c = drape(); c.z += 0.05;
+    const turn = r() * TAU, size = 0.085 + r() * 0.04, n = V((r() - 0.5) * 0.9, 0.3 + r() * 0.5, 1).normalize();
+    for (let j = 0; j < 3; j++) {
+      const a = turn + j * TAU / 3, at = (da, d, z) => V(c.x + Math.cos(a + da) * d, c.y + Math.sin(a + da) * d * 0.62, c.z + z);
+      const A = at(-0.75, size * 0.72, 0.035), T = at(0, size * 1.15, 0.015), B = at(0.75, size * 0.72, 0.035);
+      for (const [p, col] of [[c, THROAT], [A, PETAL], [T, PETAL], [c, THROAT], [T, PETAL], [B, PETAL]]) s.vert(p, n, col);
+    }
+  }
+  return withMask(s.build());
+}
+function frangiFine() {
+  const m = proto(9), r = mulberry32(10), ends = [];
+  m.tube([[0, 0, 0], [0.1, 1.2, 0.05], [0.0, 2.2, -0.1]], 0.2, 0.13, 6, 0x6e665a, { steps: 4 });
+  for (let k = 0; k < 5; k++) { const a = k / 5 * TAU + 0.4, dx = Math.cos(a), dz = Math.sin(a), l = k === 4 ? 0.45 : 1; m.tube([[0, 2.0, -0.1], [dx * 0.7 * l, 2.7, dz * 0.7 * l - 0.1], [dx * 1.4 * l, 3.2 + (1 - l), dz * 1.4 * l - 0.1]], 0.1, 0.05, 4, 0x6e665a, { steps: 3 }); ends.push([dx * 1.4 * l, 3.2 + (1 - l), dz * 1.4 * l - 0.1]); }
+  const s = soup(); s.add(m.build());
+  const a0 = col(0x24521f), a1 = col(0x559438);
+  for (const [x, y, z] of ends) {
+    for (let j = 0; j < 30; j++) {
+      const a = j * 2.39996, up = 0.7 - (j / 30) * 1.05, d = V(Math.cos(a), up, Math.sin(a)).normalize(), f = V(-d.x * d.y, 1 - d.y * d.y, -d.z * d.y).normalize();
+      curvedLeaf(s, V(x, y - j * 0.008, z), d, 0.44 + r() * 0.3, 0.1 + r() * 0.025, f, V(d.x * 0.4, 1, d.z * 0.4).normalize(), a0, a1.clone().multiplyScalar(0.85 + r() * 0.3));
+    }
+    for (let j = 0; j < 8; j++) { const a = j * 2.39996 + r(), d = 0.07 + 0.3 * Math.sqrt(j / 8); rosette(s, V(x + Math.cos(a) * d, y + 0.36 - d * 0.45 + r() * 0.05, z + Math.sin(a) * d), V(Math.cos(a) * d * 2, 1, Math.sin(a) * d * 2).normalize(), 0.1 + r() * 0.025, r() * 6); }
+  }
+  return withMask(s.build());
+}
+// an open lotus: three whorls of pointed petals curling up round the seed head
+function lotusFine() {
+  const s = soup(), stem = proto(12); stem.cyl(0, 0, 0, 0.012, 0.016, 0.5, 4, STEM, {}); stem.cyl(0, 0.5, 0, 0.05, 0.035, 0.09, 7, 0xd8a52a, {}); s.add(stem.build());
+  for (const [n, open, len, turn, base] of [[9, 1.15, 0.3, 0, THROAT], [8, 0.72, 0.27, 0.35, THROAT], [6, 0.32, 0.22, 0.1, INNER]]) for (let k = 0; k < n; k++) {
+    const a = k / n * TAU + turn, rad = V(Math.cos(a), 0, Math.sin(a)), side = V(-rad.z, 0, rad.x);
+    const at = (t, w) => { const ang = open * (1.15 - 0.55 * t); return V(0, 0.5, 0).addScaledVector(rad, 0.035 + Math.sin(ang) * len * t).addScaledVector(side, w * len).add(V(0, Math.cos(ang) * len * t, 0)); };
+    const nrm = V(0, Math.sin(open), 0).addScaledVector(rad, -Math.cos(open)).add(V(0, 0.3, 0)).normalize();
+    const p0 = at(0, 0), L = at(0.5, 0.24), R = at(0.5, -0.24), T = at(1, 0), M = at(0.5, 0);
+    M.addScaledVector(rad, 0.022);
+    for (const v of [[p0, base], [L, PETAL], [M, PETAL], [p0, base], [M, PETAL], [R, PETAL], [L, PETAL], [T, PETAL], [M, PETAL], [M, PETAL], [T, PETAL], [R, PETAL]]) s.vert(v[0], nrm, v[1]);
+  }
+  return withMask(s.build());
+}
+function beadGeo(low) {   // one marigold head on a garland: round and ruffled; the low setting keeps the cheap diamond
+  if (!low) return withMask(ruffled(0.115, 0.098, 7, 4));
+  const m = proto(13); m.sph(0, 0, 0, 0.11, 0.095, 0.11, W, {}, 4, 2); return withMask(m.build());
+}
 
 export function buildFlowers(env, fol) {
   const { H, S, sh, level, group, noise } = env, Q = level === "low" ? 0.45 : level === "medium" ? 0.75 : 1, rnd = mulberry32(8080), R = (a, b) => a + (b - a) * rnd();
-  const mat = flowerMaterial(sh), matLotus = flowerMaterial(sh, "0.0"), matTree = flowerMaterial(sh, "0.03");
+  const mat = flowerMaterial(env, "plant"), matLotus = flowerMaterial(env, "still"), matTree = flowerMaterial(env, "tree"), matBead = flowerMaterial(env, "hang");
   const sets = [], free = fol.free;
   const mk = (geo, mt, cap, shadow = false, perCell = 0) => {   // perCell: explicit instances per cell (the garlands of the maidan all land in the centre cell)
     const NC = 3, per = perCell || Math.ceil(cap / (NC * NC) * 2.4) + 6, cells = [];
@@ -83,7 +279,8 @@ export function buildFlowers(env, fol) {
       _e.set(rx, ry, rz, "YXZ"); _q.setFromEuler(_e); _m4.compose(_p.set(x, y, z), _q, _s.set(s, sy, s)); mesh.setMatrixAt(mesh.count, _m4); cell.tint[mesh.count * 3] = c.r; cell.tint[mesh.count * 3 + 1] = c.g; cell.tint[mesh.count * 3 + 2] = c.b; mesh.count++; return true; } };
     geo.dispose(); sets.push(set); return set;
   };
-  const marigold = mk(marigoldGeo(), mat, 520), wild = mk(wildGeo(), mat, Math.round(420 * Q) + 20), bush = mk(bushGeo(), mat, 180), bougain = mk(bougainGeo(), mat, 110), frangi = mk(frangiGeo(), matTree, 40, true), leaf = mk(lotusLeafGeo(), matLotus, 220), lotus = mk(lotusFlowerGeo(), matLotus, 90), bead = mk(beadGeo(), mat, 0, false, 4300);
+  const lo = level === "low";
+  const marigold = mk(lo ? marigoldGeo() : marigoldFine(), mat, 520), wild = mk(lo ? wildGeo() : wildFine(), mat, Math.round(420 * Q) + 20), bush = mk(lo ? bushGeo(true) : bushFine(level === "medium"), mat, 180), bougain = mk(lo ? bougainGeo() : bougainFine(), mat, 110), frangi = mk(lo ? frangiGeo() : frangiFine(), matTree, 40, !0), leaf = mk(lotusLeafGeo(), matLotus, 220), lotus = mk(lo ? lotusFlowerGeo() : lotusFine(), matLotus, 90), bead = mk(beadGeo(lo), matBead, 0, false, 4300);
   const MARI = ["ffb000", "ff8a00", "ffd23a", "ff9a10", "ffc21a"].map((h) => col(parseInt(h, 16))), WILD = [0xffffff, 0xffe23a, 0xb06aff, 0xff7ab8, 0x6aa8ff, 0xffa83a].map(col), HIB = [0xff1f3a, 0xff3a5a, 0xff6a2a, 0xff3a8a].map(col), JAS = [0xffffff, 0xfff4d8].map(col), OLE = [0xff5a9a, 0xff7ab0, 0xffa0c8].map(col), BOU = [0xff1a8a, 0xff3aa8, 0xd81a7a, 0xff5ab4].map(col), FR = [0xffffff, 0xfff0a0, 0xffd0e0, 0xffe880].map(col), LOT = [0xff8ab4, 0xffffff, 0xffb0cc, 0xff6a9a].map(col);
   const pick = (a) => a[(rnd() * a.length) | 0];
   const planters = new Mesher({ ground: H, noise, seed: 1601, def: { moss: 0.3, bev: 0.05 } }); planters.place(0, 0, 0, 0);
@@ -178,5 +375,5 @@ export function buildFlowers(env, fol) {
     }
   }
   for (const s of sets) for (const c of s.cells) { c.mesh.instanceMatrix.needsUpdate = true; c.g.attributes.aTint.needsUpdate = true; if (c.mesh.count) c.mesh.computeBoundingSphere(); else c.mesh.visible = false; }
-  env.disposers.push(() => { for (const s of sets) for (const c of s.cells) { group.remove(c.mesh); c.g.dispose(); c.mesh.dispose(); } mat.dispose(); matLotus.dispose(); matTree.dispose(); });
+  env.disposers.push(() => { for (const s of sets) for (const c of s.cells) { group.remove(c.mesh); c.g.dispose(); c.mesh.dispose(); } mat.dispose(); matLotus.dispose(); matTree.dispose(); matBead.dispose(); });
 }

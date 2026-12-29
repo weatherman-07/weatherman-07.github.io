@@ -133,8 +133,9 @@ async function build(ctx) {
     } else shared.uTime.value = now;
     // scheduled one-shots (fireworks bursts, launch events)
     for (let i = 0; i < sched.length; i++) { const s = sched[i]; if (s.t <= now) { sched.splice(i, 1); i--; try { s.fn(); } catch (e) { console.error(e); } } }
-    // the player drives into the arena: a show shortly after (once per session, if none ran in the last ~4 minutes)
-    if (!entered && ctx.vehicle && ctx.vehicle.state) { if (inArena(ctx.vehicle.state.position)) { entryT += dt; if (entryT > 3 && !seq.playing && ctx.time - lastAuto > 240) { entered = true; play(); } else if (entryT > 3 && seq.playing) entered = true; } else entryT = 0; }
+    // the player arrives in the arena: a show shortly after (once per session, if none ran in the last ~4 minutes)
+    const who = ctx.focus || (ctx.vehicle && ctx.vehicle.state);
+    if (!entered && who) { if (inArena(who.position)) { entryT += dt; if (entryT > 3 && !seq.playing && ctx.time - lastAuto > 240) { entered = true; play(); } else if (entryT > 3 && seq.playing) entered = true; } else entryT = 0; }
     ctx.camera.updateMatrixWorld(); pm.multiplyMatrices(ctx.camera.projectionMatrix, ctx.camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pm);
     const playing = seq.playing;
     seq.update(dt, now);

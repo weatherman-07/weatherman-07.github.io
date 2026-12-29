@@ -268,7 +268,7 @@ Owner feedback: (1) pedestrians walk across the fight stages (keep every NPC off
 ### The player (agent J) and `ctx.focus`
 * New module `player.js` (+ `player-*.js`), created after the vehicle: `ctx.player = { state:{mode:"foot"|"drive", position, forward, velocity, speed, yaw, grounded, running, jumping...}, toggle(), setMode(m), update(dt,t,input.state), sync(dt,t), dispose() }`. Order in the frame loop: `player.update` with the vehicle update (before the physics step) and `player.sync` after it.
 * `ctx.focus` (defined in main.js by J; shape-compatible with `ctx.vehicle.state`: `position` (Vector3), `forward`, `velocity`, `speed` (km/h), `speedMs`, `yaw`, `grounded`, `mode`) always points at the active actor. Every module that means "where the player is" must use `ctx.focus` instead of `ctx.vehicle.state`: zone checks in main.js, atmosphere focus for shadows/rain/lamp pool, camera, arena ringside logic, life agents sensing "the car", pandits stepping out, show first-visit trigger, audio listener, etc. Modules that are about the car itself (engine sound, vehicle fx, speedometer) keep `ctx.vehicle`. J does this refactor across files (minimal edits, keep behaviour) since all other agents are idle.
-* Walking: a Rapier `KinematicCharacterController` (capsule collider, collides with WORLD|PROP, autostep about 0.4 m, climbs slopes to about 50 degrees, snaps to ground, can shove light props), camera-relative movement with WASD/arrows/stick, Shift = run (about 4.5 m/s walk, 8 m/s run), Space = jump (about 1.1 m high), no wall-clip, can wade shallow water (slower, splash events) but not go into deep water, never leaves the world bounds. A chunky toy character in the house style (life-kit puppet system, yellow rain slicker and hood, small lantern that lights the ground via `ctx.atmosphere.lamps` or the nearest-lamp trick, black boots, WEATHERMAN07 on the back), animations: idle, walk, run, jump, fall/land, hop-in, step-out, wave (a key such as Z waves/greets; pandits reply).
+* Walking: a Rapier `KinematicCharacterController` (capsule collider, collides with WORLD|PROP, autostep about 0.4 m, climbs slopes to about 50 degrees, snaps to ground, can shove light props), camera-relative movement with WASD/arrows/stick, Shift, gamepad B/RB or a fully pushed stick = run (about 2.4 m/s walk, 8 m/s run), Space = jump (about 1.1 m high), no wall-clip, can wade shallow water (slower, splash events) but not go into deep water, never leaves the world bounds. An ordinary young person (src/player-mesh.js: one skinned mesh per material; blue check shirt, jeans, white sneakers, shoulder bag, short dark hair; casts a soft light at night via `ctx.atmosphere.lamps`), animations: idle, walk, run, jump, fall/land, hop-in, step-out, wave (a key such as Z waves/greets; pandits reply).
 * Switching: key **E** (touch: an on-screen button, gamepad: Y), on foot: if the rickshaw is within about 15 m the character runs/hops to it and gets in (about 0.6 s); farther away it is **summoned**: it appears beside the player with a dust poof and a horn peep (via `vehicle.reset(pos)` or a new `vehicle.summon(pos, yaw)`), then the player gets in; in the rickshaw, E hops out beside the driver's side and the rickshaw brakes and stays parked (engine off, headlights per clock, not driven, handbrake on, input ignored, engine sound silent). The game starts **on foot**, next to the parked rickshaw at the spawn, with a hint "Press E: hop in the rickshaw". Modes are saved only for the session.
 * Camera (camera.js is F's file, J may edit it): on-foot chase camera closer and lower, FOV constant, slower recentre, mouse/touch orbit as now, smooth transition when switching; intro fly-in still starts the game.
 * Input/UI (J may edit input.js, ui-hud.js, ui-kit.js minimally): E toggles, Space jumps on foot (it is drift in the rickshaw), Shift runs on foot (boost in the rickshaw), H waves/horn; touch: add jump/switch buttons when on foot; the speedometer and boost bar hide on foot (a small compass/prompt stays); show a contextual prompt near the rickshaw ("E: hop in"); controls list updated (title card and help).
@@ -284,3 +284,72 @@ Remove from interact-zones.js every blocking object: platform, ramp, lectern, la
 
 ### Ravana and Ram redesign (agent H)
 Research first (WebSearch via ToolSearch; look at Ramlila/Dussehra effigies, Ravana in classical and Kerala/Odissi/Chhau, temple sculpture, Raja Ravi Varma paintings, modern illustrations; Ram's canonical iconography: dark-blue/cloud-coloured skin, serene lotus eyes, jewelled kirita-mukuta, Vaishnava tilak, kundala earrings, vaijayanti garland, keyura armlets, yellow pitambara, bow Kodanda and quiver, alidha archery stance, halo; Ravana: ten heads in the traditional arrangement with the main head central and others in rows or fan, twenty arms with the traditional weapons, ornate crowns, heavy moustaches, gold armour, the Shiva-lingam devotion detail optional, the donkey head on top in some effigy traditions (decide and justify)). Then redesign both figures to be recognisable, dignified (Ram) and imposing (Ravana), better proportioned and better crafted than the first pass, keeping the show sequence, API and budgets.
+
+## Additions (round 7): story mode
+
+Owner's words: "instead of an auto I want a playable character with controls and I can hop on to the rickshaw at the press of a button",
+"add more depth like talking to pedestrians and having a story to play and have interactables kind of like a mission",
+"research properly and make it look and sound complete". Round 6 (the walking player) is part of this and is binding.
+
+`main.js` is already wired and every new module exists as a working stub: replace your stubs, keep the factory names.
+The repo is at `~/weatherman-07.github.io` inside WSL (distro kali-linux). Windows path for Read/Edit/Write:
+`\\wsl.localhost\kali-linux\home\Wixter07\weatherman-07.github.io\...`. Shell from Git Bash:
+`MSYS_NO_PATHCONV=1 wsl.exe -e bash -lc 'cd ~/weatherman-07.github.io/tools/game && npm run build -- --dev'`.
+(This replaces the `/home/bob/...` path above.)
+
+Rules: rules 1-8 above apply. In addition: do not use the Browser pane (the integrator play-tests), do not start servers,
+do not run git commands that change anything, do not edit `main.js`, `config.js`, `events.js`, `progress.js` or this file.
+If the build fails inside a file you do not own, wait and retry. No real politicians in any new material.
+Religious and historical figures are treated with respect. All dialogue and story text is original writing.
+
+### Ownership (round 7)
+| Agent | Owns |
+|---|---|
+| player | `player.js`, `player-*.js`; the `ctx.focus` refactor and minimal edits in `input.js`, `camera.js`, `ui.js`, `ui-hud.js`, `ui-title.js`, `ui-menu.js`, `ui-kit.js`, `game.css`, `vehicle*.js`, `atmosphere.js`, `atmo-*.js`, `arena.js`, `show.js`, `interact-*.js` |
+| dialogue | `prompts.js`, `dialogue.js`, `quest-ui.js`, `ui-map.js` (objective marker only) |
+| story | `story.js`, `story-*.js` |
+| people | `talk.js`, `talk-*.js`, `life.js`, `life-*.js` (including the `ctx.focus` changes and reactions to the walker inside life) |
+| sound | `audio.js`, `audio-*.js` (including the `ctx.focus` changes inside audio) |
+
+### ctx.focus and ctx.player (agent player)
+`ctx.focus` (getter in main.js) is `ctx.player.state` on foot, else `ctx.vehicle.state`. Use it wherever "where the player is" is meant;
+it may be undefined during construction. `ctx.player = { state:{mode:"foot"|"drive", position, forward, velocity, speed, speedMs,
+yaw, grounded, running, jumping, inWater}, vehicleInput(input) -> the input the rickshaw should get (parked: handbrake, no throttle),
+toggle(), setMode(m), teleport(x,z,yaw), lock(reason) / unlock(reason) (freeze walking for cutscenes), update(dt,t,input), sync(dt,t), dispose() }`.
+Player also locks itself while `ctx.dialogue.active`.
+
+### Keys and input events (agent player owns input.js)
+E = hop in / out of the rickshaw (gamepad Y, touch button). Q = talk / use (`input:interact`; gamepad X on foot, touch button).
+J = journal (`input:journal`). Space jumps on foot. Shift runs on foot. H waves on foot (`player:wave`).
+While `ctx.dialogue.active`: movement, horn, respawn and pause are suppressed and input.js emits instead
+`input:advance` (Q, Space, Enter, gamepad A), `input:choice {index}` (keys 1-4), `input:nav "up"|"down"` (arrows, W/S, d-pad),
+`input:back` (Esc, gamepad B). While the journal is open (`ctx.questUI.open === true`): same nav/back events, `input:journal` closes.
+Never use e.key "q"/"e" for anything else. F stays hold-to-fast-forward.
+
+### ctx.prompts (agent dialogue)
+`add({ id, position: Vector3|{x,y,z}|()=>pos, radius=2.6, label: string|()=>string, priority=0, when?:()=>bool, modes=["foot"],
+onUse:()=>void }) -> { remove() }`. `current` = the best entry in range of `ctx.focus` (priority, then distance) or null.
+It draws the on-screen "[Q] <label>" prompt (and a touch button), listens to `input:interact`, hides while a dialogue,
+the pause menu or the title is up. Label examples: "talk to the chaiwala", "ring the bell", "read the stone".
+
+### ctx.dialogue (agent dialogue)
+`start(script) -> Promise<{end, cancelled}>`; `script = { start:"a", nodes:{ a:{ who:"Chaiwala", voice:"man", text:"..." | ["page 1","page 2"] | ()=>string,
+choices:[{ text, next, do?:()=>void, when?:()=>bool }], next:"b", do?:()=>void }, ... } }`. A node with neither choices nor next ends it.
+`do` runs when the node is shown (node) or when the choice is picked (choice). `say(who, lines, voice) -> Promise`. `active`, `cancel()`.
+`voice`: "man" | "woman" | "child" | "elder" | "mystic" | "villain".
+Emits `dialogue:open {who}`, `dialogue:line {who, voice, text}`, `dialogue:picked {index}`, `dialogue:close`.
+Calling start() while active returns `{end:null, cancelled:true}` without disturbing the open conversation.
+
+### ctx.story (agent story) and quest UI (agent dialogue)
+`ctx.story = { objective: {title, text, x, z} | null (x,z may be null), journal() -> {chapters:[{title, done, active, steps:[{text, done}]}],
+clues:[{title, text}]}, busy(entity?) , update, dispose }`. Progress persists in localStorage `weather-story`; `progress:reset` resets it.
+Emits `story:objective {title,text,x,z}|null` on every change, `story:toast {title, text}` (mission started / complete),
+`story:mission {id, state:"start"|"step"|"complete"|"fail"}`, `story:clue {id}`, `story:item {id}`,
+`story:cue {mood:"calm"|"mystery"|"danger"|"triumph"}`, `story:sfx {name, x, y, z}` with name one of
+bell, conch, lamp, lock, unlock, paper, coin, splash, thunder, whisper, reveal, fail, dig, stone.
+quest-ui.js shows the objective tracker (with distance and direction), toasts, the journal and the minimap marker.
+The story draws its own in-world marker over the objective.
+
+### Events the player emits (the sound agent listens)
+`player:step {surface:"stone"|"mud"|"grass"|"wood"|"water", running, x,y,z}`, `player:jump`, `player:land {strength}`,
+`player:mode {mode}`, `player:summon`, `player:splash {x,y,z}`, `player:wave`.

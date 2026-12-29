@@ -99,7 +99,7 @@ export function createSecrets(kit, stats, collect, props) {
     spot: { x: sx, z: sz },
     update(dt, t) {
       if (revealed) { if (rev < 1) { rev = Math.min(1, rev + dt); } return; }
-      const st = ctx.vehicle.state, dx = st.position.x - cx, dz = st.position.z - cz;
+      const st = ctx.focus || ctx.vehicle.state, dx = st.position.x - cx, dz = st.position.z - cz;
       if (dx * dx + dz * dz < 20) {
         revealed = true; drawFlag(ftex.userData.canvas.getContext("2d"), true); ftex.needsUpdate = true; fmat.emissiveIntensity = 1.5;
         const f = fx(); f.petals(cx, y0 + 2.4, cz, 90, { spread: 3.4, up: 5 }); f.sparks(cx, y0 + 1.6, cz, 50, { color: 0xffe14a, speed: 5, up: 4, size: 0.3, life: 1.8, gravity: 2.5 }); f.ring(cx, y0, cz, { color: 0xffe14a, r0: 0.5, r1: 7, w: 0.6, life: 1.6, intensity: 2.0 });

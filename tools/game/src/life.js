@@ -4,6 +4,8 @@
 //   life-kit (puppet rigs on instanced shapes), life-human + life-people, life-animals, life-ambient, life-nav (world analysis),
 //   life-agent (dodge / bump / paths), life-bubbles, life-fx, life-big (elephant + bullock cart).
 // ctx.life = { update, dispose } plus, for debugging: kit, env (shared services), nav, agents, bubbles, fx.
+// ctx.life.chat = { hold(agent), release(agent), gesture(agent, id, seconds) } (life-talk.js; used by ctx.talk). "The car" below is
+// ctx.focus: the walker or the rickshaw.
 // ctx.life.pandits = [{name, zoneIndex, x, y, z}] (one pandit per writeup zone, life-pandit.js; read by the UI for the discovery card).
 // The crowd follows ctx.clock (who is out by hour, umbrellas in rain) and ctx.world.arena (spectators + the show reactions).
 // Events listened to: vehicle:honk, lightning, zone:enter, cleared, bell, prop:smash, impact, show:start / show:burst / show:end. Emitted: life:sound (incl. kind "pandit"), life:bump.
@@ -14,7 +16,8 @@ import { createFx } from "./life-fx.js";
 import { createBubbles } from "./life-bubbles.js";
 import { createNav } from "./life-nav.js";
 import { applyRoot } from "./life-agent.js";
-import { spawnPeople, GENERIC_LINES } from "./life-people.js";
+import { spawnPeople, GENERIC_LINES, FOOT_LINES } from "./life-people.js";
+import { hold, release, talkStep, gesture } from "./life-talk.js";
 import { spawnPandits } from "./life-pandit.js";
 import { spawnAnimals, wireAnimalEvents } from "./life-animals.js";
 import { spawnBig } from "./life-big.js";
@@ -55,7 +58,8 @@ async function buildLife(ctx) {
   try { nav = await createNav(ctx, rng); } catch (e) { bubbles.dispose(); fx.dispose(); kit.dispose(); throw e; }
   const T1 = performance.now();
   try {
-  const car = { x: 0, y: 0, z: 0, px: 0, pz: 0, vx: 0, vz: 0, sp: 0, fx: 0, fz: -1, wx: 0, wz: -1, yaw: 0, first: true, air: false, honkAge: 99 };
+  const car = { x: 0, y: 0, z: 0, px: 0, pz: 0, vx: 0, vz: 0, sp: 0, raw: 0, foot: false, fx: 0, fz: -1, wx: 0, wz: -1, yaw: 0, first: true, air: false, honkAge: 99 };
+  const parked = { x: 0, y: 0, z: 0, wx: 0, wz: -1 };                          // the rickshaw while the player is walking
   const lamps = ctx.atmosphere && ctx.atmosphere.lamps;
   let frame = 0, ids = 0, disposed = false, lastSnd = {}, sndCount = 0, sndWin = 0;
   const trng = makeRng(777);
@@ -83,7 +87,8 @@ async function buildLife(ctx) {
     },
     // pick a line from the agent's dialogue (or the generic people lines) and show a bubble
     sayKey(a, key, kind = "say", force = false) {
-      const lines = (a.def.lines && a.def.lines[key]) || (a.def.generic === false ? null : GENERIC_LINES[key]);
+      let lines = (a.def.lines && a.def.lines[key]) || (a.def.generic === false ? null : GENERIC_LINES[key]);
+      if (car.foot && a.def.opts && !a.def.chatty && (key === "wave" || key === "dodge")) lines = (key === "wave" && FOOT_LINES[a.def.kid ? "kid" : a.kind]) || FOOT_LINES[key];
       if (!lines || !lines.length) return false;
       if (!force && a.talkCool > ctx.time) return false;
       const ok = bubbles.say(a, rng.pick(lines), key === "joke" ? "joke" : kind, { force });
@@ -93,7 +98,7 @@ async function buildLife(ctx) {
     // swept capsule test: the car (previous -> current position, 2.4 m long, 0.8 m radius) against an agent's circle
     hit(a, extra = 0) {
       const c = car;
-      if (c.sp < 1.3 || Math.abs(a.y - c.y) > 2.4) return false;
+      if (c.foot || c.sp < 1.3 || Math.abs(a.y - c.y) > 2.4) return false;
       const ax = c.px - c.wx * 1.1, az = c.pz - c.wz * 1.1, bx = c.x + c.wx * 1.2, bz = c.z + c.wz * 1.2, abx = bx - ax, abz = bz - az, l2 = abx * abx + abz * abz + 1e-6;
       const t = clamp(((a.x - ax) * abx + (a.z - az) * abz) / l2, 0, 1), dx = a.x - (ax + abx * t), dz = a.z - (az + abz * t), rr = 0.8 + a.r + extra;
       if (dx * dx + dz * dz > rr * rr) return false;
@@ -101,9 +106,15 @@ async function buildLife(ctx) {
       env.hx = hx / hl; env.hz = hz / hl; env.hs = clamp(c.sp / 13, 0.18, 1.3);
       return true;
     },
-    // keep agents from standing inside a slow / parked car
+    // keep agents from standing inside a slow / parked car (and out of the walker's shoes)
     separate(a, dt) {
-      const c = car; if (c.sp >= 1.3 || a.dCar > 3.5 || Math.abs(a.y - c.y) > 2.4) return;
+      let c = car;
+      if (c.foot) {
+        const dx = a.x - c.x, dz = a.z - c.z, rr = 0.3 + a.r * 0.85, d2 = dx * dx + dz * dz;
+        if (d2 < rr * rr && Math.abs(a.y - c.y) < 2) { const d = Math.sqrt(d2) || 0.01, push = Math.min(rr - d, 2 * dt + 0.01); a.x += (dx / d) * push; a.z += (dz / d) * push; }
+        c = parked;
+        if (Math.abs(a.x - c.x) > 3 || Math.abs(a.z - c.z) > 3 || Math.abs(a.y - c.y) > 2.4) return;
+      } else if (c.sp >= 1.3 || a.dCar > 3.5 || Math.abs(a.y - c.y) > 2.4) return;
       const ax = c.x - c.wx * 1.1, az = c.z - c.wz * 1.1, bx = c.x + c.wx * 1.2, bz = c.z + c.wz * 1.2, abx = bx - ax, abz = bz - az, l2 = abx * abx + abz * abz + 1e-6;
       const t = clamp(((a.x - ax) * abx + (a.z - az) * abz) / l2, 0, 1), dx = a.x - (ax + abx * t), dz = a.z - (az + abz * t), rr = 0.85 + a.r, d2 = dx * dx + dz * dz;
       if (d2 < rr * rr) { const d = Math.sqrt(d2) || 0.01, push = Math.min(rr - d, 2.5 * dt + 0.02); a.x += (dx / d) * push; a.z += (dz / d) * push; }
@@ -155,6 +166,7 @@ async function buildLife(ctx) {
   };
   offs.push(ctx.events.on("vehicle:honk", () => { car.honkAge = 0; onNear("honk"); }));
   offs.push(ctx.events.on("lightning", (d) => onNear("lightning", d)));
+  offs.push(ctx.events.on("player:wave", () => onNear("wave")));
   offs.push(ctx.events.on("zone:enter", (d) => { if (!d) return; onNear("zoneEnter", d); if (d.first) onNear("zone", d); }));
   offs.push(ctx.events.on("cleared", () => onNear("cleared")));
   // the Ramlila show: everybody turns towards the arena and cheers at the bursts
@@ -178,11 +190,16 @@ async function buildLife(ctx) {
   // ------------------------------------------------------------------ per frame
   const cam = ctx.camera, vtmp = new THREE.Vector3();
   const updateCar = (dt) => {
-    const v = ctx.vehicle && ctx.vehicle.state; if (!v) return;
+    const v = ctx.focus || (ctx.vehicle && ctx.vehicle.state); if (!v || !v.position) return;
+    const foot = v.mode === "foot";
+    if (foot !== car.foot) { car.foot = foot; car.first = true; }
     if (car.first) { car.px = v.position.x; car.pz = v.position.z; car.first = false; } else { car.px = car.x; car.pz = car.z; }
-    car.x = v.position.x; car.y = v.position.y - 0.5; car.z = v.position.z; car.vx = v.velocity.x; car.vz = v.velocity.z; car.sp = Math.hypot(car.vx, car.vz);
-    car.wx = v.forward.x; car.wz = v.forward.z; car.yaw = v.yaw; car.air = !v.grounded; car.honkAge += dt;
-    if (car.sp > 1.2) { car.fx = car.vx / car.sp; car.fz = car.vz / car.sp; } else { car.fx = car.wx; car.fz = car.wz; }
+    car.x = v.position.x; car.y = v.position.y - 0.5; car.z = v.position.z; car.vx = v.velocity ? v.velocity.x : 0; car.vz = v.velocity ? v.velocity.z : 0; car.raw = Math.hypot(car.vx, car.vz);
+    car.sp = foot ? car.raw * 0.5 : car.raw;
+    car.wx = v.forward ? v.forward.x : 0; car.wz = v.forward ? v.forward.z : -1; car.yaw = v.yaw || 0; car.air = !v.grounded; car.honkAge += dt;
+    if (car.raw > 1.2) { car.fx = car.vx / car.raw; car.fz = car.vz / car.raw; } else { car.fx = car.wx; car.fz = car.wz; }
+    const veh = foot && ctx.vehicle && ctx.vehicle.state;
+    if (veh) { parked.x = veh.position.x; parked.y = veh.position.y - 0.5; parked.z = veh.position.z; parked.wx = veh.forward.x; parked.wz = veh.forward.z; }
     if (Math.hypot(car.x - car.px, car.z - car.pz) > 12) { car.px = car.x; car.pz = car.z; }      // teleport / respawn: no sweep
   };
   const frustum = new THREE.Frustum(), pmat = new THREE.Matrix4(), sph = new THREE.Sphere(new THREE.Vector3(), 2.6); let fFrame = -1;
@@ -195,6 +212,7 @@ async function buildLife(ctx) {
 
   const api = {
     kit, env, nav, agents, bubbles, fx, pandits: env.pandits,
+    chat: { hold, release: (a) => release(a, env), gesture },
     get offLimitsFixes() { return moved; },            // how many times an agent had to be pushed off the stages at runtime (debugging; paths and spawn spots avoid them already)
     update(dt, t) {
       if (disposed) return;
@@ -216,7 +234,8 @@ async function buildLife(ctx) {
         const dc = Math.hypot(a.x - car.x, a.z - car.z), dm = Math.hypot(a.x - cx, a.z - cz), d = Math.min(dc, dm);
         const lod = d < NEAR ? 0 : d < FAR ? 1 : 2; a.d = d;
         // the crowd follows the clock: whoever is not "out" at this hour slips away, but never in front of the player's eyes
-        if (a.actKey && ((frame + a.id) & 15) === 0 && !a.bump) {
+        const held = !!(a.convo && a.convo.active);
+        if (a.actKey && ((frame + a.id) & 15) === 0 && !a.bump && !held) {
           const want = env.act[a.actKey] > a.thr;
           if (want === a.away && (a.d > 70 || !visible(a, d))) { a.away = !want; if (a.away) { hideAgent(a); a.lod = 2; } }
         }
@@ -229,7 +248,7 @@ async function buildLife(ctx) {
           else if (!env.show.on && a.spectate) { try { a.onEvent(a, env, "showEnd"); } catch (e) { /* ignore */ } }
         }
         a.lod = lod; a.awake = true;
-        try { if (!a.def.sensor) env.separate(a, step); a.think(a, env, step); if (guard) keepOff(a, step); a.render(a, env, step); }
+        try { if (held) talkStep(a, env, step); else { if (!a.def.sensor) env.separate(a, step); a.think(a, env, step); } if (guard) keepOff(a, step); a.render(a, env, step); }
         catch (e) { if ((a.errs = (a.errs || 0) + 1) <= 2) console.error("[life] agent " + a.kind, e); if (a.errs >= 3) { a.think = () => {}; a.render = () => {}; hideAgent(a); } }
       }
       for (const h of hooks) { try { h(dt); } catch (e) { /* a broken hook must not stop the show */ } }

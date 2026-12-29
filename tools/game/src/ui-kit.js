@@ -54,6 +54,10 @@ export const ICON = {
   clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 6.6V12l3.7 2.3"/>'),
   play: svg('<path class="fill" d="M7.4 4.6v14.8l12-7.4z"/>'),
   flag: svg('<path d="M6 21V4M6 5h11l-2.5 4L17 13H6" stroke-width="2.4"/>'),
+  jump: svg('<path d="M12 15V3m0 0L7 8m5-5 5 5M5 21h14"/>'),
+  run: svg('<path d="M5 5l7 7-7 7M13 5l7 7-7 7"/>'),
+  ride: svg('<path d="M3 16v-5l3-6h9c3 1 6 5 6 8v3h-2m-4 0H9m-4 0H3M6 11h12"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>'),
+  talk: svg('<path d="M4 5h16v11H11l-5 4v-4H4z"/>'),
 };
 
 // ---- control hints. `k` = keycap html, rows are [keys, label]
@@ -61,12 +65,15 @@ const cap = (s, cls = "") => `<kbd${cls ? ` class="${cls}"` : ""}>${esc(s)}</kbd
 const caps = (...a) => a.map((s) => cap(s)).join("");
 const pad_ = (s, c) => cap(s, "pad " + c);
 const chip = (name) => `<kbd class="pad tb" aria-label="${name} button">${ICON[name]}</kbd>`;   // round icon chip that mirrors a touch button
-export const CONTROLS = {
+export const CONTROLS = {                      // the title card shows the first 8 rows (5 on small screens)
   keyboard: [
-    [caps("W", "A", "S", "D") + '<span class="or">or</span>' + caps("\u2191", "\u2190", "\u2193", "\u2192"), "drive"],
-    [cap("Space"), "drift"],
-    [cap("Shift"), "boost"],
-    [cap("H"), "horn"],
+    [caps("W", "A", "S", "D") + '<span class="or">or</span>' + caps("\u2191", "\u2190", "\u2193", "\u2192"), "walk or drive"],
+    [cap("E"), "hop in / out of the rickshaw"],
+    [cap("Q"), "talk and use"],
+    [cap("Shift"), "run (boost in the rickshaw)"],
+    [cap("Space"), "jump (drift in the rickshaw)"],
+    [cap("J"), "journal"],
+    [cap("H"), "wave (horn in the rickshaw)"],
     [cap("R"), "respawn"],
     [caps("T", "G"), "time, weather"],
     [cap("hold F"), "fast-forward time"],
@@ -75,20 +82,23 @@ export const CONTROLS = {
     [cap("drag") + '<span class="or">&amp;</span>' + cap("wheel"), "look and zoom"],
   ],
   gamepad: [
-    [cap("L stick"), "steer"],
+    [cap("L stick"), "walk (all the way: run) or steer"],
+    [pad_("Y", "y"), "hop in / out of the rickshaw"],
+    [pad_("X", "x"), "talk and use (horn in the rickshaw)"],
+    [pad_("B", "b"), "run (boost in the rickshaw)"],
+    [pad_("A", "a"), "jump (drift in the rickshaw)"],
     [cap("RT") + cap("LT"), "gas / brake"],
-    [pad_("A", "a"), "drift"],
-    [pad_("B", "b"), "boost"],
-    [pad_("X", "x"), "horn"],
-    [pad_("Y", "y"), "respawn"],
-    [cap("R stick"), "look"],
-    [cap("Select"), "compass"],
+    [cap("Select"), "journal on foot, compass driving"],
+    [cap("R stick"), "look (click: respawn)"],
+    [cap("L3"), "wave"],
     [cap("Start"), "menu (time and weather in there)"],
   ],
   touch: [
-    [cap("left thumb"), "steer and drive"],
-    [chip("bolt"), "boost"],
-    [chip("drift"), "drift"],
+    [cap("left thumb"), "walk (to the rim: run) or drive"],
+    [chip("ride"), "hop in / out"],
+    [chip("talk"), "talk and use"],
+    [chip("run") + chip("bolt"), "run / boost"],
+    [chip("jump") + chip("drift"), "jump / drift"],
     [chip("horn"), "honk"],
     [chip("reset") + cap("hold"), "respawn"],
     [chip("clock"), "time and weather"],

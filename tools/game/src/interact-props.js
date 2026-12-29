@@ -305,14 +305,14 @@ export function createProps(kit, stats, collect) {
     update(dt, t) {
       frame++; awakeN = 0; awakeList.length = 0;
       if ((frame & 7) === 1) {   // only poll bodies of clusters near the car (or already disturbed); sleeping far-away stacks cost nothing
-        const car0 = ctx.vehicle.state.position;
+        const car0 = (ctx.focus || ctx.vehicle.state).position;
         for (const cl of clusters) { const act = cl.dirty || Math.hypot(car0.x - cl.x, car0.z - cl.z) < cl.r + 26; if (act !== cl.active) { cl.active = act; for (const m of cl.members) m.it.skip = !act; } }
       }
       for (const k in sets) sets[k].update(dt);
       // too many bodies awake at once: put the nearly-still ones to sleep
       if (awakeN > 120) for (const m of awakeList) { const v = m.body.linvel(); if (v.x * v.x + v.y * v.y + v.z * v.z < 0.5) m.body.sleep(); }
       sweepT += dt; if (sweepT < 0.5) return; const dts = sweepT; sweepT = 0;
-      const car = ctx.vehicle.state.position;
+      const car = (ctx.focus || ctx.vehicle.state).position;
       for (const cl of clusters) {
         if (!cl.dirty) continue;
         let anyAwake = false;

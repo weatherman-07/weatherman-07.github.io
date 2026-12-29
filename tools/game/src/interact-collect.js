@@ -149,7 +149,7 @@ export function createCollect(kit, stats) {
   let streak = 0, lastAt = -10;
   const doCollect = (it, t) => {
     it.alive = false; setM(it, 0, -50, 0, 0);
-    const car = ctx.vehicle.state.position, f = kit.fx, x = car.x, y = car.y + 0.6, z = car.z;
+    const car = (ctx.focus || ctx.vehicle.state).position, f = kit.fx, x = car.x, y = car.y + 0.6, z = car.z;
     streak = t - lastAt < 1.6 ? streak + 1 : 1; lastAt = t; stats.collected++;
     if (it.kind === "coin") { f.sparks(x, y, z, 9, { color: 0xffd23a, speed: 3.4, up: 1.5, size: 0.2, life: 0.7, gravity: 4 }); f.flash(x, y, z, { color: 0xffd060, size: 1.4, life: 0.22 }); }
     else if (it.kind === "marigold") { f.petals(x, y + 0.3, z, 14, { spread: 1.6, up: 2.8, scale: 0.8 }); f.sparks(x, y, z, 10, { color: 0xff9a2a, speed: 3.2, up: 1.5, size: 0.2, life: 0.8, gravity: 3 }); }
@@ -178,7 +178,8 @@ export function createCollect(kit, stats) {
       stats.collected = 0; streak = 0;
     },
     update(dt, t) {
-      t0 = t; const car = ctx.vehicle.state.position, cx = car.x, cy = car.y, cz = car.z;
+      t0 = t; const car = (ctx.focus || ctx.vehicle.state).position, cx = car.x, cy = car.y, cz = car.z;
+      const foot = !!(ctx.player && ctx.player.state && ctx.player.state.mode === "foot"), reach2 = foot ? 3.2 : 11.5;     // a walker has to come close
       for (let k = 0; k < items.length; k++) {
         const it = items[k]; if (!it.alive) continue;
         if (it.loose && it.fly < 0 && (it.vx || it.vy || it.vz)) {   // thrown coin: simple ballistics with a bounce, then it settles into the normal bobbing pose
@@ -186,14 +187,14 @@ export function createCollect(kit, stats) {
           const gy = H(it.x, it.z) + 0.55; if (it.y < gy) { it.y = gy; if (it.vy < -2) { it.vy *= -0.45; it.vx *= 0.6; it.vz *= 0.6; } else { it.vx = it.vy = it.vz = 0; it.y = H(it.x, it.z) + 0.95; } }
           setM(it, it.x, it.y, it.z, 1); continue;
         }
-        if (it.fly >= 0) {   // flying into the car
+        if (it.fly >= 0) {   // flying into the player
           it.fly += dt; const u = Math.min(1, it.fly / it.dur), e = u * u * (3 - 2 * u);
           setM(it, it.fx0 + (cx - it.fx0) * e, it.fy0 + (cy + 0.4 - it.fy0) * e, it.fz0 + (cz - it.fz0) * e, 1 - 0.55 * e);
           if (u >= 1) doCollect(it, t);
           continue;
         }
         const dx = it.x - cx, dz = it.z - cz; if (dx > 3.4 || dx < -3.4 || dz > 3.4 || dz < -3.4) continue;
-        const dy = it.y - cy; if (dx * dx + dz * dz < 11.5 && dy > -2.6 && dy < 3.2) { it.fly = 0; it.fx0 = it.x; it.fy0 = it.y; it.fz0 = it.z; it.dur = 0.1 + Math.sqrt(dx * dx + dz * dz) * 0.035; }
+        const dy = it.y - cy; if (dx * dx + dz * dz < reach2 && dy > (foot ? -1.6 : -2.6) && dy < (foot ? 1.9 : 3.2)) { it.fly = 0; it.fx0 = it.x; it.fy0 = it.y; it.fz0 = it.z; it.dur = 0.1 + Math.sqrt(dx * dx + dz * dz) * 0.035; }
       }
       for (const kd in sets) { const S = sets[kd]; if (S.dirty) { S.mesh.instanceMatrix.needsUpdate = true; S.dirty = false; } }
     },

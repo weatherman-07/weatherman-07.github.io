@@ -73,7 +73,7 @@ export function createHud(ctx, host, { onLeave, onForce } = {}) {
     '<div class="ar-letter top"></div><div class="ar-letter bottom"></div><div class="ar-bubbles"></div><div class="ar-call" role="status"></div><div class="ar-flash"></div><div class="ar-note" role="status" hidden></div>' +
     '<div class="ar-acts"><div class="ar-left"><button type="button" class="ar-ico ar-mute" aria-label="sound">' + ICON.sound + '</button><button type="button" class="ar-ico ar-menu" aria-label="pause menu">' + ICON.pause + '</button>' +
     '<button type="button" class="ar-vishnu" hidden aria-pressed="false" aria-label="Make Vishnu win this bout" title="Modi loses, Vishnu comes (V)">' + ICON.lotus + '<span>Vishnu<i> ending</i></span><kbd data-for="keyboard">V</kbd></button></div>' +
-    '<button type="button" class="ar-leave" title="Leave ringside (or just drive away)"><span>Leave</span><kbd data-for="keyboard">X</kbd></button></div>' +
+    '<button type="button" class="ar-leave" title="Leave ringside (or just walk or drive away)"><span>Leave</span><kbd data-for="keyboard">X</kbd></button></div>' +
     '</div>';
   host.appendChild(el);
   const $ = (s) => el.querySelector(s);

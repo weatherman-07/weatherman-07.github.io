@@ -167,6 +167,32 @@ export function humanPalette(rng, o = {}) {
 const I = HJ, X = 0, Y = 1, Z = 2;
 const set = (rot, j, x, y, z) => { rot[j * 3] = x; rot[j * 3 + 1] = y; rot[j * 3 + 2] = z; };
 
+// Talking body language (life-talk.js sets a.convo.g / gt). Only hands that are not carrying something move; the head always does.
+// Gesture ids: 0 rest, 1 open palm, 2 both hands, 3 pointing the way, 4 hand on heart, 5 namaste, 6 raised finger, 7 laugh, 8 head wobble, 9 listening
+const FREE_R = { none: 1, potHip: 1, glass: 1 }, FREE_L = { none: 1, potHead: 1, umbrella: 1, staff: 1 };
+function chatPose(a, rot, t) {
+  const c = a.convo, g = c.g, R = !!FREE_R[a.hold], L = !!FREE_L[a.hold], both = R && L, bob = Math.sin(c.gt * 7) * 0.12;
+  const armR = (x, z, e) => { if (R) { set(rot, I.shR, x, 0, z); set(rot, I.elR, e, 0, 0); } else if (L) { set(rot, I.shL, x, 0, -z); set(rot, I.elL, e, 0, 0); } };
+  const hx = I.head * 3, hz = I.head * 3 + 2;
+  rot[hz] += Math.sin(t * 1.1 + a.t0) * 0.03;
+  if (g === 1) armR(0.75, 0.28, 1.35 + bob);
+  else if (g === 2) { if (both) { set(rot, I.shR, 0.55, 0, 0.26 + bob); set(rot, I.elR, 1.35 + bob, 0, 0); set(rot, I.shL, 0.55, 0, -0.26 + bob); set(rot, I.elL, 1.35 - bob, 0, 0); } else armR(0.7, 0.4, 1.2 + bob); }
+  else if (g === 3) { armR(1.45, 0.55, 0.15 + bob * 0.4); rot[I.torso * 3 + 1] -= 0.18; }
+  else if (g === 4) { armR(0.5, -0.42, 1.95 + bob * 0.3); rot[hx] -= 0.1; }
+  else if (g === 5) {
+    if (both) { set(rot, I.shL, 0.55, 0, 0.52); set(rot, I.shR, 0.55, 0, -0.52); set(rot, I.elL, 2.05, 0, 0); set(rot, I.elR, 2.05, 0, 0); }
+    rot[hx] -= 0.2 * Math.sin(clamp(c.gt / c.dur, 0, 1) * Math.PI); rot[I.torso * 3] -= 0.1;
+  } else if (g === 6) { armR(1.2, 0.22, 1.75 + bob * 0.6); rot[hz] += bob * 0.5; }
+  else if (g === 7) {
+    const h = Math.abs(Math.sin(c.gt * 10)) * Math.max(0, 1 - c.gt / 1.6);
+    rot[I.torso * 3] += 0.14 * h; rot[hx] += 0.22 * h; a.pup.pos[I.hips * 3 + 1] += 0.025 * h;
+    if (both) { set(rot, I.shR, 0.5, 0, 0.3); set(rot, I.elR, 1.5 + h * 0.3, 0, 0); }
+  } else if (g === 8) rot[hz] += Math.sin(c.gt * 8.5) * 0.19;
+  else if (g === 9) { rot[hx] += Math.sin(c.gt * 6) * 0.11 * Math.max(0, 1 - c.gt / 1.8); rot[hz] += 0.09; }
+  // a chaiwala not busy pouring holds his glass out to you now and then
+  if (a.hold === "kettle") { set(rot, I.shR, 0.5, 0, 0.2); set(rot, I.elR, 0.6, 0, 0); set(rot, I.shL, g === 1 || g === 2 ? 1.15 : 0.7, 0, -0.2); set(rot, I.elL, g === 1 || g === 2 ? 0.75 : 1.3, 0, 0); }
+}
+
 export function poseHuman(a, env, dt) {
   const P = a.pup, rot = P.rot, pos = P.pos, scl = P.scl, t = a.t, hold = a.hold, wk = a.wk, ph = a.ph, kid = a.kid;
   P.resetPose();
@@ -222,6 +248,8 @@ export function poseHuman(a, env, dt) {
     const b2 = Math.abs(Math.sin(t * 8 + a.t0));
     set(rot, I.shL, 2.8, 0, 0.35 + b2 * 0.3); set(rot, I.shR, 2.8, 0, -0.35 - b2 * 0.3); set(rot, I.elL, 0.3, 0, 0); set(rot, I.elR, 0.3, 0, 0);
     rot[I.hipL * 3] = Math.sin(t * 8 + a.t0) * 0.3; rot[I.hipR * 3] = -Math.sin(t * 8 + a.t0) * 0.3;
+  } else if (st === "chat" && a.convo) {
+    chatPose(a, rot, t);
   } else if (st === "duck") {
     set(rot, I.shL, 2.7, 0, -0.4); set(rot, I.shR, 2.7, 0, 0.4); set(rot, I.elL, 1.9, 0, 0); set(rot, I.elR, 1.9, 0, 0); rot[I.torso * 3] = -0.5; rot[I.head * 3] = -0.3;
     rot[I.hipL * 3] = -0.6; rot[I.hipR * 3] = -0.4; pos[I.hips * 3 + 1] -= 0.14;

@@ -67,6 +67,7 @@ export function createBubbles(ctx, max = 5) {
     // target: any object with x,y,z (feet) and headY (height of the head above the feet); returns false when dropped
     say(target, text, kind = "say", opts = {}) {
       const now = ctx.time;
+      if (ctx.dialogue && ctx.dialogue.active) return false;           // the dialogue box has the floor
       for (const b of pool) if (b.busy && b.target === target) { if (!opts.force) return false; b.busy = false; b.sprite.visible = false; }
       if (!opts.force && now - lastAny < 0.55) return false;
       const d = Math.hypot(target.x - cam.position.x, target.z - cam.position.z); if (d > (opts.range || 52)) return false;
@@ -79,8 +80,10 @@ export function createBubbles(ctx, max = 5) {
     },
     update(dt) {
       const cp = cam.position; let n = 0;
+      const hush = !!(ctx.dialogue && ctx.dialogue.active);
       for (const b of pool) {
         if (!b.busy) continue;
+        if (hush) { b.busy = false; b.sprite.visible = false; continue; }
         b.t += dt; const T = b.target;
         if (b.t >= b.life || !T) { b.busy = false; b.sprite.visible = false; continue; }
         const dx = T.x - cp.x, dy = T.y - cp.y, dz = T.z - cp.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz);

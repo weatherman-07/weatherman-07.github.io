@@ -1,5 +1,6 @@
 // Materials, canvas textures, wheels and the driver for the rickshaw model (owner: vehicle agent).
 import * as THREE from "three";
+import { createPerson, JOINT, BODY } from "./player-mesh.js";
 import { Bucket, canvasTex, smooth } from "./vehicle-geo.js";
 
 export const COL = {
@@ -94,33 +95,48 @@ export function buildWheel(R, W, mats) {
 }
 
 // ----------------------------------------------------------------------------------------------------------- driver
-// Seated, hunched driver (khaki shirt, saffron turban, moustache). Returns the groups the model animates.
-export function buildDriver(mats) {
-  const g = new THREE.Group();
-  const body = new Bucket();
-  body.put(new THREE.CapsuleGeometry(0.165, 0.13, 6, 14), { x: 0, y: 0.47, z: 0.07, rx: -0.3, color: COL.khaki, sx: 1.05, sz: 0.9 });
-  body.put(new THREE.SphereGeometry(0.15, 14, 10), { x: 0, y: 0.3, z: 0.14, color: COL.trouser, sx: 1.2, sy: 0.7, sz: 1.2 });          // hips
-  for (const sx of [-1, 1]) body.put(new THREE.CapsuleGeometry(0.075, 0.28, 5, 10), { x: sx * 0.12, y: 0.3, z: -0.1, rx: Math.PI / 2 + 0.2, color: COL.trouser });   // thighs
-  for (const sx of [-1, 1]) body.put(new THREE.SphereGeometry(0.085, 10, 8), { x: sx * 0.185, y: 0.62, z: 0.01, color: COL.khaki });  // shoulders
-  const torso = body.mesh(mats.skin, "driver-body"); g.add(torso);
-  const hb = new Bucket();
-  hb.put(new THREE.SphereGeometry(0.125, 18, 14), { color: COL.skin, sy: 1.04 });
-  hb.put(new THREE.SphereGeometry(0.14, 18, 12), { y: 0.05, color: COL.saffron, sy: 0.72, sx: 1.04, sz: 1.04 });                         // turban dome
-  hb.put(new THREE.TorusGeometry(0.128, 0.032, 8, 22), { y: 0.03, rx: Math.PI / 2 + 0.12, color: 0xffb04d, sz: 1 });                       // wrap
-  hb.put(new THREE.TorusGeometry(0.12, 0.026, 8, 22), { y: 0.075, rx: Math.PI / 2 - 0.1, color: COL.saffron });
-  hb.put(new THREE.SphereGeometry(0.03, 8, 6), { y: 0.0, z: -0.125, color: 0x7d4d30 });                                                        // nose
-  hb.put(new THREE.CapsuleGeometry(0.014, 0.07, 4, 8), { y: -0.04, z: -0.118, rz: Math.PI / 2, color: 0x141414 });                             // moustache
-  for (const sx of [-1, 1]) hb.put(new THREE.SphereGeometry(0.012, 6, 5), { x: sx * 0.045, y: 0.02, z: -0.115, color: 0x101010 });
-  const head = hb.mesh(mats.skin, "driver-head"); head.position.set(0, 0.78, -0.03); g.add(head);
-  // arms: two capsule bones each + elbow + hand
-  const boneG = new THREE.CapsuleGeometry(0.044, 0.912, 4, 8), jointG = new THREE.SphereGeometry(0.052, 8, 6), handG = new THREE.SphereGeometry(0.052, 8, 6);
-  const sleeve = new THREE.MeshStandardMaterial({ color: COL.khaki, roughness: 0.9 }), skinM = new THREE.MeshStandardMaterial({ color: COL.skin, roughness: 0.8 });
-  const arms = [-1, 1].map(() => {
-    const a = { upper: new THREE.Mesh(boneG, sleeve), fore: new THREE.Mesh(boneG, sleeve), elbow: new THREE.Mesh(jointG, sleeve), hand: new THREE.Mesh(handG, skinM) };
-    for (const k in a) { a[k].castShadow = true; g.add(a[k]); }
-    return a;
-  });
-  return { group: g, torso, head, arms, ownMaterials: [sleeve, skinM] };
+// Seated, leaning a little over the handlebar: the same person as on foot (player-mesh.js).
+// reach(side, grip) puts a hand on the bar (grip in the body frame); look(x, y, z, bob) turns the head.
+export function buildDriver() {
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const person = createPerson(null), g = person.group, B = person.bones, J = JOINT;
+  const SCALE = 0.9, LEAN = -0.25, HIPS = [0, 0.375, 0.2];
+  g.scale.setScalar(SCALE); g.position.set(HIPS[0], HIPS[1] - 0.93 * SCALE, HIPS[2]);
+  B[J.torso].rotation.x = LEAN;
+  for (const [hip, kn, ft, s] of [[J.hipL, J.knL, J.ftL, -1], [J.hipR, J.knR, J.ftR, 1]]) { B[hip].rotation.set(1.4, -s * 0.09, 0); B[kn].rotation.x = -1.15; B[ft].rotation.x = -0.25; }
+
+  const qTorso = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), LEAN), invTorso = qTorso.clone().invert();
+  const chest = new THREE.Vector3(0, BODY.torsoY, 0), S = new THREE.Vector3(), T = new THREE.Vector3(), W = new THREE.Vector3();
+  const d = new THREE.Vector3(), pole = new THREE.Vector3(), E = new THREE.Vector3(), u = new THREE.Vector3(), f = new THREE.Vector3();
+  const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), M = new THREE.Matrix4(), qS = new THREE.Quaternion(), qE = new THREE.Quaternion(), qH = new THREE.Quaternion();
+  const A = BODY.upperArm, F = BODY.foreArm;
+  function reach(side, grip) {
+    const sh = B[side < 0 ? J.shL : J.shR], el = B[side < 0 ? J.elL : J.elR], hand = B[side < 0 ? J.handL : J.handR];
+    S.set(side * BODY.shoulder[0], BODY.shoulder[1], BODY.shoulder[2]).applyQuaternion(qTorso).add(chest);
+    T.copy(grip).sub(g.position).divideScalar(SCALE);
+    W.set(0, 0.25, 1).normalize(); T.addScaledVector(W, BODY.grip);          // the wrist sits just behind the grip
+    d.subVectors(T, S); const L = clamp(d.length(), 0.1, (A + F) * 0.995); d.normalize(); T.copy(S).addScaledVector(d, L);
+    const a = (A * A - F * F + L * L) / (2 * L), h = Math.sqrt(Math.max(0, A * A - a * a));
+    pole.set(side * 0.7, -0.7, 0.3); pole.addScaledVector(d, -pole.dot(d)).normalize();
+    E.copy(S).addScaledVector(d, a).addScaledVector(pole, h);
+    u.subVectors(E, S).normalize(); f.subVectors(T, E).normalize();
+    // the elbow is a hinge: build the upper arm's frame so the forearm bends about its x axis
+    Y.copy(u).negate(); Z.copy(f).addScaledVector(u, -f.dot(u)).negate().normalize(); X.crossVectors(Y, Z);
+    qS.setFromRotationMatrix(M.makeBasis(X, Y, Z));
+    qE.setFromAxisAngle(W.set(1, 0, 0), Math.acos(clamp(u.dot(f), -1, 1)));
+    sh.quaternion.copy(invTorso).multiply(qS); el.quaternion.copy(qE);
+    // hand: fingers forward over the bar, palm down
+    Y.set(0, 0.28, 1).normalize(); X.set(0, side, 0); X.addScaledVector(Y, -X.dot(Y)).normalize(); Z.crossVectors(X, Y);
+    qH.setFromRotationMatrix(M.makeBasis(X, Y, Z));
+    hand.quaternion.copy(qS).multiply(qE).invert().multiply(qH);
+  }
+  function look(x, y, z, bob = 0) {
+    B[J.neck].rotation.set(-LEAN * 0.45 + x * 0.4, y * 0.4, z * 0.4); B[J.head].rotation.set(-LEAN * 0.4 + x * 0.6, y * 0.6, z * 0.6);
+    g.position.y = HIPS[1] - 0.93 * SCALE + bob;
+    person.animate(performance.now() / 1000, 3);                           // hair stirring, blinking
+  }
+  look(0, 0, 0);
+  return { group: g, person, reach, look, dispose: () => person.dispose() };
 }
 
 // ----------------------------------------------------------------------------------------------------------- misc small builders

@@ -1,5 +1,7 @@
 // In-game HUD: speedometer (arc gauge, spring needle, boost bar), writeup tracker + pips, collectibles counter,
 // compass to the nearest unvisited writeup, mini-map host, sound/menu buttons and the speed-line overlay.
+// On foot (ctx.player.state.mode "foot") the speedometer is hidden, "where am I" follows ctx.focus and a tag over the rickshaw says how to board.
+import * as THREE from "three";
 import { h, clamp, damp, pad, ICON } from "./ui-kit.js";
 import { createMinimap } from "./ui-map.js";
 import { createClockWidget } from "./ui-clock.js";
@@ -49,6 +51,24 @@ export function createHud(ctx, host) {
     `<div class="g-boost"><span class="g-lbl">${ICON.bolt}boost</span><span class="g-segs"><i></i></span></div>` +
     `<div class="g-chips"><span data-chip="drift">drift</span><span data-chip="air">air</span><span data-chip="wet">wet</span></div></div>`;
   root.appendChild(el);
+  const rideTag = h("div", "g-ride");                        // "[E] hop in", floating over the parked rickshaw
+  rideTag.setAttribute("aria-hidden", "true");
+  rideTag.innerHTML = `<kbd data-for="keyboard">E</kbd><kbd data-for="gamepad" class="pad y">Y</kbd><span>hop in</span>`;
+  el.appendChild(rideTag);
+  const tagPos = new THREE.Vector3();
+  let tagOn = false, lastMode = "";
+  function rideHint(foot) {
+    let on = false;
+    const car = ctx.vehicle && ctx.vehicle.state, p = foot && ctx.focus && ctx.focus.position, cam = ctx.camera;
+    if (car && p && cam && !ctx.paused && !(ctx.dialogue && ctx.dialogue.active) && !(ctx.questUI && ctx.questUI.open) && Math.hypot(car.position.x - p.x, car.position.z - p.z) < 5.5) {
+      tagPos.set(car.position.x, car.position.y + 1.55, car.position.z).project(cam);
+      if (tagPos.z < 1 && Math.abs(tagPos.x) < 0.95 && Math.abs(tagPos.y) < 0.95) {
+        on = true;
+        rideTag.style.transform = `translate(${((tagPos.x + 1) * 50).toFixed(2)}vw, ${((1 - tagPos.y) * 50).toFixed(2)}vh) translate(-50%, -100%)`;
+      }
+    }
+    if (on !== tagOn) { tagOn = on; rideTag.classList.toggle("on", on); }
+  }
   const $ = (s) => el.querySelector(s);
   const tracker = $(".g-tracker"), count = $("[data-count]"), totalEl = $("[data-total]"), pipsEl = $("[data-pips]");
   const coinsWrap = $("[data-coins-wrap]"), coinsEl = $("[data-coins]"), coinsTotal = $("[data-coins-total]");
@@ -105,7 +125,7 @@ export function createHud(ctx, host) {
       tracker.setAttribute("aria-label", trackerLabel());
       el.classList.toggle("all", n > 0 && c >= n);
     }
-    pickGoal(s.position);
+    pickGoal((ctx.focus || s).position);
     const st = ctx.interactions && ctx.interactions.stats;
     if (st && st.total > 0) {
       coinsWrap.hidden = false;
@@ -135,9 +155,12 @@ export function createHud(ctx, host) {
     update(dt, t) {
       clockW.update(dt);
       const s = ctx.vehicle && ctx.vehicle.state; if (!s) return;
-      const inp = ctx.input && ctx.input.state;
+      const inp = ctx.input && ctx.input.state, F = ctx.focus || s;
+      const mode = (ctx.player && ctx.player.state && ctx.player.state.mode) || "drive", foot = mode === "foot";
+      if (mode !== lastMode) { lastMode = root.dataset.mode = mode; slow = 1; }            // CSS: speedometer, touch buttons
+      rideHint(foot);
       // ---- needle: damped spring with a touch of overshoot
-      const sp = clamp(s.speed || 0, 0, MAXV * 1.06);
+      const sp = foot ? 0 : clamp(s.speed || 0, 0, MAXV * 1.06);
       for (let n = Math.ceil(dt / 0.012), i = 0, d = dt / Math.max(n, 1); i < n; i++) { needleV += ((sp - needleA) * 150 - needleV * 15) * d; needleA += needleV * d; }
       if (needleA < 0) { needleA = 0; needleV = 0; }
       const na = A0 + SWEEP * clamp(needleA / MAXV, 0, 1.04);
@@ -151,7 +174,7 @@ export function createHud(ctx, host) {
       boostShown = damp(boostShown, clamp(s.boost == null ? 1 : s.boost, 0, 1), 9, dt);
       const bp = Math.round((1 - boostShown) * 1000) / 10;
       if (bp !== lastBoostPct) { lastBoostPct = bp; segs.style.setProperty("--r", bp + "%"); }
-      const boosting = !!s.boosting;
+      const boosting = !foot && !!s.boosting;
       if (boosting !== wasBoost) { wasBoost = boosting; speedo.classList.toggle("boosting", boosting); }
       if (inp && inp.boost && (s.boost || 0) < 0.02 && !boosting) emptyT = 0.5;
       if (emptyT > 0) { emptyT -= dt; boostBox.classList.toggle("empty", emptyT > 0); }
@@ -163,7 +186,7 @@ export function createHud(ctx, host) {
       if (fx) { const o = fxOp < 0.015 ? "0" : fxOp.toFixed(2); if (o !== lastFx) { lastFx = o; fx.style.opacity = o; } }
       // ---- compass arrow (every frame: it has to track the camera)
       if (compassOn && goal) {
-        const dx = goal.x - s.position.x, dz = goal.z - s.position.z, d = Math.hypot(dx, dz);
+        const dx = goal.x - F.position.x, dz = goal.z - F.position.z, d = Math.hypot(dx, dz);
         const ta = camYaw() - Math.atan2(-dx, -dz);
         arrowA += wrap(ta - arrowA) * (1 - Math.exp(-14 * dt));
         arrow.style.transform = `rotate(${(arrowA * DEG).toFixed(1)}deg)`;
@@ -180,7 +203,7 @@ export function createHud(ctx, host) {
       slow += dt;
       if (slow > 0.2) { slow = 0; slowTick(s); }
       // ---- stuck on the roof: say how to get out
-      if (s.upsideDown && !ctx.paused) { flipT += dt; if (flipT > 2.8 && t - flipHinted > 25) { flipHinted = t; host.toast(host.device === "touch" ? "stuck? hold the reset button" : host.device === "gamepad" ? "stuck? press Y to respawn" : "stuck? press R to respawn", 3800); } } else flipT = 0;
+      if (!foot && s.upsideDown && !ctx.paused) { flipT += dt; if (flipT > 2.8 && t - flipHinted > 25) { flipHinted = t; host.toast(host.device === "touch" ? "stuck? hold the reset button" : host.device === "gamepad" ? "stuck? press R3 to respawn" : "stuck? press R to respawn", 3800); } } else flipT = 0;
       map.update(dt, performance.now() / 1000, compassOn ? goal : null);
     },
     onZone() { slow = 1; },

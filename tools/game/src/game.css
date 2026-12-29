@@ -465,6 +465,20 @@
 .g-tb-horn { right: 96px; bottom: 106px; width: 62px; height: 62px; border-color: rgba(239, 233, 214, .6); color: var(--g-fg); }
 .g-tb-reset { right: 6px; bottom: 114px; width: 52px; height: 52px; border-color: rgba(239, 233, 214, .45); color: var(--g-fg); }
 .g-tb-horn span, .g-tb-reset span { font-size: 8px; }
+/* on foot the cluster is jump / run / wave / hop in; in the rickshaw boost / drift / horn / reset / hop out */
+.g-tb-jump { right: 0; bottom: 0; width: 94px; height: 94px; border-width: 3px; }
+.g-tb-run { right: 108px; bottom: 2px; width: 78px; height: 78px; }
+.g-tb-wave { right: 96px; bottom: 106px; width: 62px; height: 62px; border-color: rgba(239, 233, 214, .6); color: var(--g-fg); }
+.g-tb-ride { right: 4px; bottom: 112px; width: 66px; height: 66px; }
+.g-tb-wave span, .g-tb-ride span { font-size: 8px; }
+.game[data-mode="drive"] .g-tb-jump, .game[data-mode="drive"] .g-tb-run, .game[data-mode="drive"] .g-tb-wave, .game[data-mode="drive"] .g-ride-in,
+.game[data-mode="foot"] .g-tb-boost, .game[data-mode="foot"] .g-tb-drift, .game[data-mode="foot"] .g-tb-horn, .game[data-mode="foot"] .g-tb-reset, .game[data-mode="foot"] .g-ride-out { display: none; }
+.game[data-mode="drive"] .g-tb-ride { right: 6px; bottom: 176px; width: 60px; height: 60px; }
+.game[data-mode="foot"] .g-speedo, .game[data-mode="foot"] .g-tracker kbd.pad { display: none; }
+/* "[E] hop in" over the parked rickshaw */
+.g-hud > .g-ride, .g-hud.on > .g-ride { left: 0; top: 0; display: flex; align-items: center; gap: .55em; padding: .35em .8em .35em .45em; font: 700 .72em/1 var(--g-mono); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; color: var(--g-fg); background: rgba(10, 10, 10, .82); border: 1px solid rgba(255, 214, 10, .7); border-radius: 99px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.g-hud.on > .g-ride.on { opacity: 1; }
+.game[data-dev="touch"] .g-ride { padding-left: .8em; }
 .game[data-layout="portrait"] .g-tcluster { transform: scale(.94); bottom: max(26px, calc(var(--sa-b) + 18px)); }
 @media (max-height: 400px) { .g-tcluster { transform: scale(.82); } .g-stick-ghost { bottom: max(16px, calc(var(--sa-b) + 10px)); } }
 

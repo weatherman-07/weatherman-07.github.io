@@ -1,6 +1,7 @@
 // The player's auto-rickshaw (owner: vehicle+physics agent). Glue between the dynamics (Rapier raycast vehicle + our tyre model, run inside
 // every fixed physics step), the procedural model, the effects and the event bus. See CONTRACT.md for the public interface.
-//   ctx.vehicle = { group, body, state, update, sync, reset, addBoost, impulse, honk, toggleHeadlights, tune, dyn, model, fx, dispose }
+//   ctx.vehicle = { group, body, state, update, sync, reset, summon, setParked, addBoost, impulse, honk, toggleHeadlights, tune, dyn, model, fx, dispose }
+// Parked (the player is on foot, `state.parked`): engine off, no driver, no exhaust, held still; headlights keep following the clock.
 // Extras on `state` (beyond the contract): braking, reversing, throttle, slip/skid 0..1, driftAngle, driftAmt, airtime, honking, bottomed.
 import { createDynamics } from "./vehicle-dynamics.js";
 import { createRickshawModel } from "./vehicle-model.js";
@@ -26,9 +27,18 @@ export async function createVehicle(ctx) {
     speed: 0, speedMs: 0, position: new THREE.Vector3(spawn.x, spawn.y, spawn.z), forward: new THREE.Vector3(-Math.sin(spawn.yaw), 0, -Math.cos(spawn.yaw)), velocity: new THREE.Vector3(),
     yaw: spawn.yaw, grounded: true, drifting: false, boosting: false, boost: 1, steer: 0, rpm: 0.2, upsideDown: false, inWater: false, headlights: true,
     braking: false, reversing: false, throttle: 0, skid: 0, driftAngle: 0, driftAmt: 0, airtime: 0, honking: false, bottomed: false, quaternion: new THREE.Quaternion(),
+    parked: false, engineOn: true,
   };
   const offs = [];
   let disposed = false, manualLights = false;
+
+  // a settled, parked rickshaw keeps only its vertical freedom
+  let held = false, settleN = 0;
+  function hold(on) {
+    held = on; settleN = 0;
+    body.setEnabledTranslations(!on, true, !on, true); body.setEnabledRotations(!on, !on, !on, true);
+    if (on) { body.setLinvel({ x: 0, y: 0, z: 0 }, true); body.setAngvel({ x: 0, y: 0, z: 0 }, true); }
+  }
 
   // ------------------------------------------------------------------------------------------------ pose interpolation + per-step hooks
   const prevP = new THREE.Vector3(spawn.x, spawn.y, spawn.z), curP = prevP.clone(), prevQ = new THREE.Quaternion(), curQ = new THREE.Quaternion(), rq = new THREE.Quaternion();
@@ -51,6 +61,11 @@ export async function createVehicle(ctx) {
         const J = SPEC.mass * 9.81 * SPEC.gravityScale * 0.5 * waterF * dt; body.applyImpulse({ x: 0, y: J, z: 0 }, true);
       }
       dyn.step(dt, inp);
+      if (state.parked && !held) {                                         // parked: once it has settled, pin it so the walker cannot shove it around
+        const v = body.linvel();
+        settleN = dyn.grounded && v.x * v.x + v.z * v.z < 0.8 && Math.abs(v.y) < 0.35 ? settleN + 1 : 0;
+        if (settleN > 25) hold(true);
+      }
     }));
     offs.push(phys.addPostStep(() => { prevP.copy(curP); prevQ.copy(curQ); readPose(curP, curQ); }));
   }
@@ -66,7 +81,7 @@ export async function createVehicle(ctx) {
     if (pos && typeof pos.x === "number" && typeof pos.z === "number") {
       x = pos.x; z = pos.z; y = typeof pos.y === "number" ? pos.y : gy(x, z) + 0.95; if (typeof pos.yaw === "number") yaw = pos.yaw;
     } else { const s = pickSafe(); x = s.x; z = s.z; y = s.y + 0.55; yaw = s.yaw; }
-    dyn.teleport(x, y, z, yaw);
+    hold(false); dyn.teleport(x, y, z, yaw);
     curP.set(x, y, z); prevP.copy(curP); curQ.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)); prevQ.copy(curQ);
     lastV.set(0, 0, 0); acc.x = acc.y = acc.z = 0; padBoost = 0; boosting = false; waterF = 0; dyn.setWater(0);
     state.position.set(x, y, z); state.yaw = yaw; state.forward.set(-Math.sin(yaw), 0, -Math.cos(yaw)); state.velocity.set(0, 0, 0); state.upsideDown = false; state.drifting = false;
@@ -77,6 +92,19 @@ export async function createVehicle(ctx) {
     if (disposed || ctx.time - lastHonk < 0.14) return; lastHonk = ctx.time; hornT = 0.4; state.honking = true; model.honk();
     bus.emit("vehicle:honk", { x: state.position.x, y: state.position.y, z: state.position.z, yaw: state.yaw });
   };
+  // the player steps out / in
+  function setParked(on) {
+    state.parked = !!on; state.engineOn = !on; model.drv.group.visible = !on;
+    if (!on) hold(false); else settleN = 0;
+    if (on) { padBoost = 0; hornT = 0; state.honking = false; }
+  }
+  // fetched by the walker: appear at `pos` in a puff of road dust with a peep of the horn
+  function summon(pos, yaw) {
+    reset({ x: pos.x, y: pos.y, z: pos.z, yaw: yaw !== undefined ? yaw : pos.yaw });
+    safe.length = 0; safe.push({ x: pos.x, y: state.position.y - 0.55, z: pos.z, yaw: state.yaw, t: ctx.time - 2 });
+    fx.landing(state.position.x, state.position.y - 0.85, state.position.z, 0.9);
+    lastHonk = -9; honk();
+  }
   const toggleHeadlights = () => { manualLights = true; state.headlights = !state.headlights; return state.headlights; };
   const onKey = (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.key !== "l" && e.key !== "L") || ctx.paused) return;
@@ -84,7 +112,7 @@ export async function createVehicle(ctx) {
     toggleHeadlights();
   };
   window.addEventListener("keydown", onKey, true); offs.push(() => window.removeEventListener("keydown", onKey, true));
-  offs.push(bus.on("input:honk", honk), bus.on("input:reset", () => reset()), bus.on("input:lights", toggleHeadlights));
+  offs.push(bus.on("input:honk", honk), bus.on("input:reset", () => { if (!(ctx.player && ctx.player.state && ctx.player.state.mode === "foot")) reset(); }), bus.on("input:lights", toggleHeadlights));
   // hard hits on the car: sparks + the hanging bits swing
   offs.push(bus.on("impact", (d) => {
     if (!d || d.other !== "vehicle" && d.kind !== "vehicle") return;
@@ -125,7 +153,7 @@ export async function createVehicle(ctx) {
       wasWater = inW; state.inWater = inW;
     } else { waterF = 0; dyn.setWater(0); state.inWater = false; }
     // tipped over: flip back after a second
-    if (dyn.rolledTimer > 1.0 && dyn.flipping <= 0) { dyn.startFlip(); flipCount++; bus.emit("vehicle:flip", { count: flipCount }); }
+    if (dyn.rolledTimer > 1.0 && dyn.flipping <= 0) { hold(false); dyn.startFlip(); flipCount++; bus.emit("vehicle:flip", { count: flipCount }); }
     // safe spots + falling out of the world
     safeT += dt;
     if (safeT > 0.45 && dyn.grounded && dyn.upDot > 0.85 && !state.inWater && dyn.speed < 35) {
@@ -165,6 +193,7 @@ export async function createVehicle(ctx) {
     if (g !== gearSm) { gearSm = g; rpmSm -= 0.16; }
     const load = clamp(state.throttle, -1, 1), target = airborne ? 0.3 + 0.62 * Math.max(0, load) : 0.2 + 0.6 * clamp((v - lo) / (hi - lo), 0, 1) + 0.12 * Math.max(0, load) + (state.boosting ? 0.1 : 0);
     rpmSm += (clamp(target, 0.14, 1) - rpmSm) * Math.min(1, dt * (airborne ? 9 : 7)); state.rpm = clamp(rpmSm, 0.12, 1);
+    if (state.parked) { state.rpm = 0; state.throttle = 0; state.braking = false; state.reversing = false; rpmSm = 0.14; }
 
     // wheel spin angles (rolling forward = decreasing angle about +X)
     for (let i = 0; i < 3; i++) {
@@ -178,17 +207,17 @@ export async function createVehicle(ctx) {
     // model + fx
     mf.steerAngle = dyn.steerAngle; mf.ax = acc.x; mf.ay = acc.y; mf.az = acc.z; mf.speed = state.speedMs; mf.rpm = state.rpm; mf.throttle = state.throttle;
     mf.braking = state.braking || (state.throttle < -0.1 && dyn.vf > 0.5); mf.reversing = state.reversing; mf.boosting = state.boosting; mf.headlights = state.headlights; mf.grounded = state.grounded; mf.drifting = state.drifting;
-    mf.landed = landed; mf.hazard = state.upsideDown; mf.handbrake = dyn.handbrakeOn; mf.calm = !!ctx.calm;
+    mf.landed = landed; mf.hazard = state.upsideDown; mf.handbrake = dyn.handbrakeOn; mf.calm = !!ctx.calm; mf.parked = state.parked;
     model.update(mf, dt, t);
     ff.now = t; ff.speed = state.speedMs; ff.skid = dyn.skid; ff.skidRear = dyn.skidRear; ff.skidFront = dyn.skidFront; ff.drifting = state.drifting; ff.driftAmt = state.driftAmt;
     ff.throttle = Math.max(0, state.throttle); ff.rpm = state.rpm; ff.boosting = state.boosting; ff.braking = state.braking; ff.inWater = state.inWater; ff.waterLevel = (world && world.waterLevel) || 0;
-    ff.scrape = dyn.bottomed && state.speedMs > 7 ? 0.5 : 0; ff.contact = dyn.contact;
+    ff.scrape = dyn.bottomed && state.speedMs > 7 ? 0.5 : 0; ff.contact = dyn.contact; ff.parked = state.parked;
     fx.update(dt, ff);
   }
 
   return {
     group, body, state, dyn, model, fx, tune: SPEC.handling, spec: SPEC,
-    update, sync, reset, honk, toggleHeadlights,
+    update, sync, reset, summon, setParked, honk, toggleHeadlights,
     addBoost(amount = 0.25) {
       state.boost = Math.min(1, state.boost + Math.max(0, amount)); padBoost = Math.max(padBoost, 0.5 + 2.2 * amount);
       const f = state.forward, J = SPEC.mass * (3 + 6 * amount); body.applyImpulse({ x: f.x * J, y: 0, z: f.z * J }, true);

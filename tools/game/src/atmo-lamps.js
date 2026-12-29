@@ -91,6 +91,7 @@ export function createLamps(ctx, S, maxLights) {
       return {
         set(on) { if (L.dead) return; if (on && !L.on) L.pop = 1.9; L.on = !!on; },
         setIntensity(v) { if (!L.dead) L.target = v; },
+        setPosition(x, y, z) { if (L.dead) return; L.pos.set(x, y, z); aPos.setXYZ(slot, x, y, z); dirty = true; },     // carried lamps
         dispose() {
           if (L.dead) return; L.dead = true; L.target = 0; L.on = false; L.level = 0; writeLamp(L);
           for (const s of slots) if (s.id === slot) { s.id = -1; s.w = 0; }

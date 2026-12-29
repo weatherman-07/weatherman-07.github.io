@@ -17,7 +17,7 @@ const MAT = {   // impact.kind is what was hit (the physics tag); impact.other i
   brass: "brass", lota: "brass", lantern: "brass", pan: "brass",
   cup: "cup", glass: "cup", coconut: "coconut", ball: "coconut", coin: "coin", collectible: "coin",
   flag: "soft", balloon: "soft", garland: "soft", petal: "soft", bush: "soft", water: "soft",
-  cow: "soft", dog: "soft", goat: "soft", devotee: "soft", woman: "soft", aunty: "soft", uncle: "soft", sadhu: "soft", priest: "soft", kid: "soft", cyclist: "soft", chaiwala: "soft", customer: "soft",   // living things: their own life:bump / life:sound cover them
+  player: "soft", walker: "soft", cow: "soft", dog: "soft", goat: "soft", devotee: "soft", woman: "soft", aunty: "soft", uncle: "soft", sadhu: "soft", priest: "soft", kid: "soft", cyclist: "soft", chaiwala: "soft", customer: "soft",   // living things: their own life:bump / life:sound cover them
   vehicle: "tin", bell: null, gong: null,   // bells and gongs ring through their own `bell` event
 };
 

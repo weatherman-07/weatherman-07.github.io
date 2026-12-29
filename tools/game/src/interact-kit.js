@@ -44,7 +44,7 @@ export function createKit(ctx) {
   const tick = (dt, t) => {
     uni.uTime.value = t % 3600;
     const f = ctx.scene.fog; uni.uFog.value = f ? (f.density != null ? f.density : 1.6 / Math.max(f.far || 100, 1)) : 0;
-    const v = ctx.vehicle && ctx.vehicle.state; if (v) uni.uCar.value.copy(v.position);
+    const v = ctx.focus || (ctx.vehicle && ctx.vehicle.state); if (v) uni.uCar.value.copy(v.position);
     if (ctx.clock && typeof ctx.clock.lampLevel === "number") mats.glow.color.setScalar(0.3 + 0.7 * ctx.clock.lampLevel);
   };
 
@@ -347,7 +347,7 @@ export function createKit(ctx) {
     return set;
   };
 
-  const car = () => ctx.vehicle.state.position;
+  const car = () => (ctx.focus || ctx.vehicle.state).position;
   const dispose = () => {
     offs.forEach((f) => { try { f(); } catch (e) { /* ignore */ } }); offs.length = 0;
     disposers.forEach((f) => { try { f(); } catch (e) { /* ignore */ } }); disposers.length = 0;

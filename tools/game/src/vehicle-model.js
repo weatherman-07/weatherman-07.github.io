@@ -2,7 +2,7 @@
 // garland, charm, bobble-head, lights. createRickshawModel() returns { root, update(frame, dt, t), honk(), setHeadlights(), anchors, dispose() }.
 // Chassis frame: +Y up, the car faces -Z; ground is at y = -0.51 at rest (see vehicle-spec.js).
 import * as THREE from "three";
-import { Bucket, rbox, bakeAO, clamp, smooth, damp, Spring2, spanMesh, dispose } from "./vehicle-geo.js";
+import { Bucket, rbox, bakeAO, clamp, smooth, damp, Spring2, dispose } from "./vehicle-geo.js";
 import { COL, makeMaterials, makeTextures, buildWheel, buildDriver, arcShape } from "./vehicle-parts.js";
 import { SPEC } from "./vehicle-spec.js";
 
@@ -202,16 +202,7 @@ export function createRickshawModel(opts = {}) {
   trumpet.position.set(0.26, 0.07, -0.08); trumpet.rotation.set(-Math.PI / 2 + 0.1, 0, 0.0); trumpet.castShadow = true; bar.add(trumpet); own.push(trumpet.material);
 
   // ------------------------------------------------------------------------------------------------ driver
-  const drv = buildDriver(mats); body.add(drv.group); own.push(...drv.ownMaterials);
-  const shoulderL = V(-0.2, 0.62, 0.0), shoulderR = V(0.2, 0.62, 0.0), hand = V(0, 0, 0);
-  const IK_A = 0.27, IK_B = 0.25;
-  const solve = (S, T, arm, side) => {
-    _d.subVectors(T, S); let L = _d.length(); const mx = (IK_A + IK_B) * 0.985; if (L > mx) { _d.multiplyScalar(mx / L); L = mx; T = _a.copy(S).add(_d); }
-    const a = (IK_A * IK_A - IK_B * IK_B + L * L) / (2 * L), h = Math.sqrt(Math.max(0, IK_A * IK_A - a * a)); _d.multiplyScalar(1 / L);
-    _b.set(side * 0.8, -0.6, 0.35); _b.addScaledVector(_d, -_b.dot(_d)).normalize();
-    const elbow = _o.position.copy(S).addScaledVector(_d, a).addScaledVector(_b, h);
-    spanMesh(arm.upper, S, elbow); spanMesh(arm.fore, elbow, T); arm.elbow.position.copy(elbow); arm.hand.position.copy(T);
-  };
+  const drv = buildDriver(); body.add(drv.group); own.push(drv);
 
   // ------------------------------------------------------------------------------------------------ roof flag + garland + charm + bobble
   const flagMat = flutter(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, emissive: 0x401800, emissiveIntensity: 0.5 }), `#include <begin_vertex>
@@ -274,7 +265,7 @@ export function createRickshawModel(opts = {}) {
     S.pitchV += ((pitchT - S.pitch) * 150 - S.pitchV * 10) * dt; S.pitch += S.pitchV * dt;
     if (f.landed > 0) S.bobV -= f.landed * 1.6;
     S.bobV += ((0 - S.bob) * 160 - S.bobV * 9) * dt; S.bob += S.bobV * dt;
-    const idle = (0.0016 + 0.0022 * f.rpm) * Math.sin(t * (46 + 70 * f.rpm)) * (f.grounded ? 1 : 0.2), shake = f.boosting && !f.calm ? 0.0045 * Math.sin(t * 90) : 0;
+    const idle = (f.parked ? 0 : 0.0016 + 0.0022 * f.rpm) * Math.sin(t * (46 + 70 * f.rpm)) * (f.grounded ? 1 : 0.2), shake = f.boosting && !f.calm ? 0.0045 * Math.sin(t * 90) : 0;
     S.honk = Math.max(0, S.honk - dt * 4.5);
     lean.rotation.set(S.pitch + (f.grounded ? 0 : 0), 0, S.roll, "XYZ");
     lean.position.y = PIV + S.bob + idle + shake + S.honk * 0.004 * Math.sin(t * 60);
@@ -287,12 +278,11 @@ export function createRickshawModel(opts = {}) {
     steerG.rotation.y = -f.steerAngle; S.steerSm = damp(S.steerSm, f.steerAngle, 18, dt);
     bar.rotation.y = -S.steerSm * 1.25;
     const cb = Math.cos(bar.rotation.y), sb = Math.sin(bar.rotation.y);
-    _a.set(bar.position.x + hand0L.x * cb + hand0L.z * sb, bar.position.y + hand0L.y, bar.position.z - hand0L.x * sb + hand0L.z * cb); solve(shoulderL, _a, drv.arms[0], -1);
-    _a.set(bar.position.x + hand0R.x * cb + hand0R.z * sb, bar.position.y + hand0R.y, bar.position.z - hand0R.x * sb + hand0R.z * cb); solve(shoulderR, _a, drv.arms[1], 1);
+    _a.set(bar.position.x + hand0L.x * cb + hand0L.z * sb, bar.position.y + hand0L.y, bar.position.z - hand0L.x * sb + hand0L.z * cb); drv.reach(-1, _a);
+    _a.set(bar.position.x + hand0R.x * cb + hand0R.z * sb, bar.position.y + hand0R.y, bar.position.z - hand0R.x * sb + hand0R.z * cb); drv.reach(1, _a);
     // driver head: looks into the turn, nods with braking/acceleration, a little life
     S.headYaw = damp(S.headYaw, -f.steerAngle * 0.9, 6, dt); S.headNod = damp(S.headNod, clamp(f.az * 0.012, -0.25, 0.25), 7, dt);
-    drv.head.rotation.set(S.headNod + 0.02 * Math.sin(t * 1.3), S.headYaw + 0.08 * Math.sin(t * 0.37), -S.roll * 0.8 + 0.02 * Math.sin(t * 0.9));
-    drv.head.position.y = 0.78 + 0.004 * Math.sin(t * 2.1) + S.bob * 0.5;
+    drv.look(S.headNod + 0.02 * Math.sin(t * 1.3), S.headYaw + 0.08 * Math.sin(t * 0.37), -S.roll * 0.8 + 0.02 * Math.sin(t * 0.9), 0.004 * Math.sin(t * 2.1) + S.bob * 0.2);
     // hanging things: garland, charm, bobble-head swing with the acceleration
     for (let i = 0; i < nBeads; i++) {
       const b = beadPos[i], sp = beadSp[i], k = 0.55 + 0.45 * b.w;

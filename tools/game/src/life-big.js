@@ -6,6 +6,7 @@ import { buildCow, bodySync, bodyDrive, bodyOff, smoothPose, hopStep, poseCowExp
 import { makeAgent, senseCar, lookAtCar, applyRoot, groundUpdate } from "./life-agent.js";
 import { clamp, damp, dampAng, angDiff, yawOf, TAU, lerp } from "./life-util.js";
 import { GROUP, groups, ALL } from "./config.js";
+import { gestureTick } from "./life-talk.js";
 
 const BRASS = 0xd9a02a;
 const set3 = (arr, j, x, y, z) => { arr[j * 3] = x; arr[j * 3 + 1] = y; arr[j * 3 + 2] = z; };
@@ -96,6 +97,7 @@ function thinkElephant(a, env, dt) {
   a.hx = a.x; a.hz = a.z;
   // mahout: waves at a nearby car
   const m = a.mahout; m.t += dt; m.waving = damp(m.waving, a.dCar < 22 && car.sp < 9 ? 1 : 0, 5, dt); m.state = m.waving > 0.2 ? "watch" : "idle"; m.wave = true; m.look = a.look * 0.8; m.sp = 0;
+  if (m.convo && m.convo.active) { gestureTick(m, dt); m.state = "chat"; m.look = clamp(angDiff(yawOf(car.x - a.x, car.z - a.z), a.yaw), -1.5, 1.5); }
 }
 function renderElephant(a, env, dt) {
   poseElephant(a, env, dt); applyRoot(a); a.pup.write();
@@ -139,11 +141,13 @@ function thinkCart(a, env, dt) {
   // brake for the car ahead / near
   const dx = car.x - a.x, dz = car.z - a.z, fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw), ahead = dx * fx + dz * fz, side = Math.abs(-dx * fz + dz * fx), dist = Math.hypot(dx, dz);
   let want = a.speed;
-  if ((ahead > -1 && ahead < 9 && side < 3.5) || dist < 4.5) want = 0;
-  if (a.turning > 0) want = 0.5;
+  if (car.foot ? (ahead > -1 && ahead < 4.5 && side < 1.8) || dist < 2.6 : (ahead > -1 && ahead < 9 && side < 3.5) || dist < 4.5) want = 0;
+  const talking = !!(a.driver.convo && a.driver.convo.active);
+  if (talking) want = 0;
+  if (a.turning > 0 && !talking) want = 0.5;
   a.sp = damp(a.sp, want, 2.5, dt);
   if (run) {
-    if (a.turning > 0) { a.turning -= dt; a.yaw = dampAng(a.yaw, a.turnTo, 1.2, dt); if (a.turning <= 0) { a.dir = -a.dir; a.latOff = -a.latOff; } }
+    if (a.turning > 0) { if (!talking) a.turning -= dt; a.yaw = dampAng(a.yaw, a.turnTo, 1.2, dt); if (a.turning <= 0) { a.dir = -a.dir; a.latOff = -a.latOff; } }
     else {
       a.s += a.dir * a.sp * dt;
       if (a.s > run.len - 6 || a.s < 6) { a.turning = 4.5; a.turnTo = a.yaw + Math.PI; a.s = clamp(a.s, 5.9, run.len - 5.9); }
@@ -155,6 +159,7 @@ function thinkCart(a, env, dt) {
   const wd = a.sp * dt / 0.52; a.wheel -= wd; a.ph += a.sp * dt * 3.2;
   // horns / bell: the oxen look at a slow car, the driver waves
   senseCar(a, env); const dr = a.driver; dr.t += dt; dr.waving = damp(dr.waving, a.dCar < 14 && car.sp < 8 ? 1 : 0, 5, dt); dr.state = dr.waving > 0.2 ? "watch" : "idle"; dr.look = 0;
+  if (talking) { gestureTick(dr, dt); dr.state = "chat"; dr.look = clamp(angDiff(yawOf(dx, dz), a.yaw), -1.5, 1.5); }
   if (a.dCar < 12 && car.sp < 8 && a.waveT <= 0) { a.waveT = 14 + env.rng.f() * 8; env.sayKey(a, "wave", "say"); }
   a.waveT -= dt; a.talk -= dt; if (a.talk <= 0) { a.talk = 24 + env.rng.f() * 20; if (a.dCar < 30) { env.sound("cow", a); } }
   // kinematic bodies follow
@@ -196,7 +201,7 @@ export function spawnBig(env) {
     const mpal = humanPalette(rng, { outfit: "kurta", bottom: 0xf1ecdc, cloth: 0xefe9d6 }); mpal.turban = 0xc2271a; mpal.top = 0xffa534;
     const mah = pseudoHuman(env, buildHuman({ seated: true, outfit: "kurta", hair: "short", stache: true, hat: "turban", hold: "none" }), mpal, {});
     Object.assign(a, { j: spec.names, sm: new Float32Array(spec.restRot), t0: rng.f() * 20, lieAmt: 0, wob: 0, shove: 0, trumpet: 0, trumpetT: 0, exc: 0, swing: 0, swingT: 4, greetCool: 6, honkR: 0, mahout: mah, stars: false, spd: 1 });
-    a.think = DEF.think; a.render = DEF.render; a.onEvent = (ag, e, name) => { if (name === "honk" && ag.dCar < 32) ag.honkR = 1.2; else if (name === "showStart" && e.arena && Math.hypot(ag.x - e.arena.x, ag.z - e.arena.z) < 220) { ag.trumpetT = 2.4; e.sound("elephant", ag, true); } else if (name === "burst" && ag.dCar < 80 && e.rng.chance(0.06)) { ag.trumpetT = 1.4; e.sound("elephant", ag); } }; a.onHide = bodyOff; a.extra = [mah.pup]; a.hy = 1.2;
+    a.think = DEF.think; a.render = DEF.render; a.onEvent = (ag, e, name) => { if (name === "honk" && ag.dCar < 32) ag.honkR = 1.2; else if (name === "wave" && ag.dCar < 24) { ag.trumpetT = 1.8; e.sound("elephant", ag, true); } else if (name === "showStart" && e.arena && Math.hypot(ag.x - e.arena.x, ag.z - e.arena.z) < 220) { ag.trumpetT = 2.4; e.sound("elephant", ag, true); } else if (name === "burst" && ag.dCar < 80 && e.rng.chance(0.06)) { ag.trumpetT = 1.4; e.sound("elephant", ag); } }; a.onHide = bodyOff; a.extra = [mah.pup]; a.hy = 1.2;
     const bdesc = R.RigidBodyDesc.dynamic().setTranslation(a.x, a.y + 1.25 + 0.05, a.z).lockRotations().setLinearDamping(4.5).setCanSleep(true);
     const cdesc = R.ColliderDesc.cuboid(0.95, 1.2, 1.75).setDensity(120).setFriction(0.5).setRestitution(0.03);
     const rb = env.addBody(bdesc, cdesc, "elephant"); a.body = rb.body; a.collider = rb.collider; a.hy = 1.2; a.bodyOn = true; a.mass = rb.body.mass(); a.lastYaw = 1e9; a.safeX = a.x; a.safeZ = a.z; a.safeT = 0;

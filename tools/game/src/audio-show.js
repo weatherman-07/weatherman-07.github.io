@@ -13,7 +13,7 @@
 // Beds (fire, crowd) are created on demand and torn down when they have faded, so a show that is not running costs nothing.
 import { clamp, rr, hash, fin, glide, setPan, G, F, O, pan, loopSrc, loopAt, thump, tick, ring, spatial, voicePool } from "./audio-util.js";
 import { voice } from "./audio-voice.js";
-import { sa } from "./audio-inst.js";
+import { sa, conch } from "./audio-inst.js";
 
 const CONCH_GAIN = 0.13, DRUM_GAIN = 0.3, BOW_GAIN = 0.3, ARROW_GAIN = 0.14, FIRE_GAIN = 0.22, IGNITE_GAIN = 0.33, COLLAPSE_GAIN = 0.24, BOOM_GAIN = 0.36, CROWD_GAIN = 0.3;   // trimmed with the offline harness: standing at the arena centre or right beside the effigy the collapse peaks about -6 dBFS and everything else stays below about -8 (the loudest existing one-shot, near thunder, is -5)
 const WHISTLE_K = 0.5, WHISTLE_AMP = 0.4;   // rocket whistle: measured -45 dBFS at 30-60 m with amp 0.07 (inaudible, 30 dB under the boom); at 0.4 it is about -29 dBFS: faint but there
@@ -70,26 +70,9 @@ export function createShowAudio(env) {
   }
 
   // ------------------------------------------------------------------------------------------------ conch (shankh)
-  // two detuned saws and a sub-octave square through an opening low-pass and a nasal shell resonance, lip-buzz noise, a slow swell and vibrato
-  function conch(D, t, f0, dur, amp, o = {}) {
-    const rel = o.rel || Math.min(1.6, dur * 0.35), atk = o.atk || Math.min(0.8, dur * 0.2), tot = dur + rel;
-    const flt = F(ac, "lowpass", 520, 1.2), res = F(ac, "peaking", 3 * f0, 2.4, 8), g = G(ac, 0), vg = G(ac, 0), vib = O(ac, "sine", 5.1);
-    vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(10, t + 1.3); vib.connect(vg); vib.start(t); vib.stop(t + tot + 0.1);   // vibrato (cents) grows in
-    for (const [type, mul, lv] of [["sawtooth", 1, 1], ["sawtooth", 1.0045, 0.8], ["square", 0.5, 0.3]]) {
-      const os = O(ac, type, f0 * mul), og = G(ac, lv * 0.5);
-      os.frequency.setValueAtTime(f0 * mul * 0.92, t); os.frequency.exponentialRampToValueAtTime(f0 * mul, t + 0.4);   // the lips find the note
-      if (o.sag) os.frequency.exponentialRampToValueAtTime(f0 * mul * o.sag, t + tot);
-      vg.connect(os.detune); os.connect(og); og.connect(flt); os.start(t); os.stop(t + tot + 0.1);
-    }
-    flt.frequency.setValueAtTime(520, t); flt.frequency.linearRampToValueAtTime(2300, t + dur * 0.55); flt.frequency.linearRampToValueAtTime(900, t + tot);
-    const nz = loopAt(ac, noise.white, t, tot + 0.1), nb = F(ac, "bandpass", f0 * 3.3, 1.8), ng = G(ac, 0.05); nz.connect(nb); nb.connect(ng); ng.connect(res);
-    flt.connect(res); res.connect(g); g.connect(D);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + atk); g.gain.linearRampToValueAtTime(amp * 1.12, t + dur * 0.6); g.gain.linearRampToValueAtTime(amp * 0.9, t + dur); g.gain.linearRampToValueAtTime(0, t + tot);
-    return t + tot;
-  }
   function conchAt(now, blasts) {
     if (M().conch) return; const A = arena(), c = spot(A, 45, 0.3, CONCH_GAIN, 0.35); if (c.gain < 0.01) return;
-    for (const b of blasts) conch(c.dest, now + b[0], b[1], b[2], b[3], b[4]);
+    for (const b of blasts) conch(env, c.dest, now + b[0], b[1], b[2], b[3], b[4]);
     counts.conch++;
   }
 

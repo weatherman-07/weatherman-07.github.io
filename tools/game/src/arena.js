@@ -17,6 +17,7 @@ import { createStage } from "./arena-stage.js";
 
 const MODI_ODDS = 0.75, ROUND_SECONDS = 50;                  // Modi wins outright 75% of the time (keep this exactly as is)
 const WATCH = 22;                                            // ringside camera within WATCH metres of a stage (+14 to stay in it)
+const WATCH_FOOT = 17;                                       // a walker has to come closer, and stand still longer
 
 export function createArena(ctx) {
   try { return build(ctx); } catch (e) { console.error("[arena] failed to build (the game carries on without it)", e); return null; }
@@ -45,6 +46,7 @@ function build(ctx) {
   const byId = {}; for (const s of stages) byId[s.id] = s;
 
   // ------------------------------------------------------------------ ringside state
+  let wasFoot = null;
   let viewStage = null, dismissed = false, still = 0, hold = false, lastQ = "";
   const hud = createHud(ctx, host, { onLeave: () => leave(true), onForce: () => { if (viewStage && viewStage.canForce) viewStage.forceEnding("vishnu"); } });
   const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 15);
@@ -68,7 +70,7 @@ function build(ctx) {
   // ------------------------------------------------------------------ per frame
   // before the camera rig: simulate the stages the player is near, and draw the cast only for a stage that can be seen
   function update(dt) {
-    const car = ctx.vehicle.state.position, cam = ctx.camera;
+    const car = (ctx.focus || ctx.vehicle.state).position, cam = ctx.camera;
     if (ctx.quality.level !== lastQ) { lastQ = ctx.quality.level; for (const s of stages) s.setQuality(lastQ); }       // the game lowers its quality on a slow machine
     pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
     for (const s of stages) {
@@ -80,16 +82,19 @@ function build(ctx) {
   }
   // after the camera rig: go ringside if the player has parked by a stage, and pin the speech bubbles to heads
   function frame(dt) {
-    const playing = ctx.ui.phase === "play", live = playing && !ctx.paused, car = ctx.vehicle.state.position, pad = ctx.input.state;
+    const playing = ctx.ui.phase === "play", live = playing && !ctx.paused, who = ctx.focus || ctx.vehicle.state, car = who.position, pad = ctx.input.state;
+    const foot = !!(ctx.player && ctx.player.state && ctx.player.state.mode === "foot"), watch = foot ? WATCH_FOOT : WATCH;
+    if (foot !== wasFoot) { if (wasFoot !== null) { still = 0; if (viewStage && !hold) leave(false); } wasFoot = foot; }       // hopping in or out
     if (live) {
       let near = null, nd = 1e9;                                          // the nearest stage in range (nearest wins)
-      for (const s of stages) { const d = dist(s, car); if (d < WATCH && d < nd) { near = s; nd = d; } }
-      const driving = Math.abs(pad.throttle) > 0.1 || Math.abs(pad.steer) > 0.1 || pad.handbrake || pad.boost;
+      for (const s of stages) { const d = dist(s, car); if (d < watch && d < nd) { near = s; nd = d; } }
+      const driving = Math.abs(pad.throttle) > 0.1 || Math.abs(pad.steer) > 0.1 || pad.handbrake || pad.boost || (foot && !!pad.move && (Math.hypot(pad.move.x, pad.move.y) > 0.1 || pad.jump));
       const inZone = !!(ctx.zones && ctx.zones.some((z) => z.inside));    // a writeup card is up: do not cover it
-      still = driving || !near || inZone || Math.abs(ctx.vehicle.state.speed || 0) > 2.5 ? 0 : still + Math.min(dt, 0.05);
+      const busy = !!(ctx.dialogue && ctx.dialogue.active) || (foot && !!(ctx.prompts && ctx.prompts.current));      // never steal the view from a talk
+      still = driving || busy || !near || inZone || Math.abs(who.speed || 0) > 2.5 ? 0 : still + Math.min(dt, 0.05);
       if (driving || !near) dismissed = false;
-      if (viewStage && !hold && (driving || dist(viewStage, car) >= WATCH + 14)) leave(false);
-      else if (!viewStage && near && !dismissed && still > 1.2) enter(near);
+      if (viewStage && !hold && (driving || (ctx.dialogue && ctx.dialogue.active) || dist(viewStage, car) >= watch + 14)) leave(false);
+      else if (!viewStage && near && !dismissed && still > (foot ? 2.6 : 1.2)) enter(near);
     }
     const showing = !!viewStage && live;
     host.classList.toggle("arena-on", showing);

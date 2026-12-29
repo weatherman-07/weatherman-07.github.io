@@ -200,12 +200,25 @@ function reactAnimal(a, env, name) {          // common reaction to world events
 function thinkDog(a, env, dt) {
   const def = a.def, car = env.car;
   a.t += dt; a.cool = Math.max(0, a.cool - dt); a.talk -= dt; hopStep(a, dt);
-  a.bark = damp(a.bark, 0, 4, dt); a.sniff = damp(a.sniff, 0, 3, dt); a.wag = damp(a.wag, 0, 1.2, dt);
+  a.bark = damp(a.bark, 0, 4, dt); a.sniff = damp(a.sniff, 0, 3, dt); a.wag = damp(a.wag, 0, 1.2, dt); a.followCool = Math.max(0, (a.followCool || 0) - dt);
   if (a.bump) { updateBump(a, env, dt); a.dogFlight = !!(a.bump && a.bump.ph === 0); if (a.bump) { a.sp = 0; a.wk = 0; a.stars = a.bump.ph === 1; poseDog(a, env, dt); applyRoot(a); a.pup.write(); return; } a.dogFlight = false; a.state = "alert"; a.st = 1.5; }
   senseCar(a, env);
   if (a.cool <= 0 && env.hit(a)) { startBump(a, env, env.hx, env.hz, env.hs, { power: 1.0 }); a.stars = false; poseDog(a, env, dt); applyRoot(a); a.pup.write(); return; }
   const flee = (a.threat || (a.dCar < 9 && car.sp > 5) || (a.honkR > 0 && a.dCar < 14));
+  // a friendly stray may tag along behind someone on foot for a while
+  if (car.foot && a.followCool <= 0 && a.dCar < 10 && !flee && (a.state === "wander" || a.state === "greet" || a.state === "alert")) {
+    a.followCool = 25 + env.rng.f() * 20;
+    if (env.rng.chance(0.6)) { a.state = "follow"; a.st = 10 + env.rng.f() * 10; env.sound("dog", a); env.sayKey(a, "wave", "say"); }
+  }
   switch (a.state) {
+    case "follow": {
+      a.lieAmt = damp(a.lieAmt, 0, 5, dt); a.alert = damp(a.alert, 0.5, 4, dt); a.wag = damp(a.wag, 1, 4, dt); a.st -= dt;
+      const far = a.dCar > 4, pace = 1.2 + Math.min(3.4, a.dCar * 0.22);
+      if (far) { a.tx = car.x; a.tz = car.z; if (wanderStep(a, env, dt, pace, 8) === 2) a.st -= dt * 3; } else a.yaw = dampAng(a.yaw, yawOf(-a.rx, -a.rz), 4, dt);
+      a.sp = damp(a.sp, far ? pace : 0, 6, dt);
+      if (a.st <= 0 || !car.foot || a.dCar > 40) { a.state = "wander"; a.st = 6; a.hasTarget = false; a.followCool = 40; a.x0 = a.x; a.z0 = a.z; }
+      break;
+    }
     case "rest": {
       a.lieAmt = damp(a.lieAmt, 1, 2.5, dt); a.sp = 0; a.alert = damp(a.alert, 0, 4, dt); a.st -= dt;
       if (flee || (a.dCar < 6 && car.sp > 1.5)) { a.state = "alert"; a.st = 0.9; env.sound("dog", a); if (a.dCar < 20) env.sayKey(a, "honk", "shout"); }
@@ -551,6 +564,7 @@ function animalEvent(a, env, name) {
   const k = a.kind;
   if (name === "honk") { if (a.dCar < 30) a.honkR = 1.2; return; }
   if (a.bump) return;
+  if (name === "wave") { if (a.dCar < 20) { if (k === "dog") { a.wag = 1; a.bark = 1; a.followCool = 0; if (a.state === "rest") { a.state = "alert"; a.st = 0.8; } env.sound("dog", a); env.sayKey(a, "wave", "say"); } else if (k === "cow") { a.flick = 1; a.mouth = 1; env.sound("cow", a); } else if (k === "goat") { a.flick = 1; env.sound("goat", a); } } return; }
   if (name === "lightning") { if (k === "dog" && a.dCar < 50 && env.rng.chance(0.5)) { a.state = "bark"; a.st = 2.5; a.barkT = 0; } else if (k === "goat" && a.dCar < 40) a.flick = 1; return; }
   const ar = env.arena;
   if (name === "showStart") { if (ar && Math.hypot(a.x - ar.x, a.z - ar.z) < 200) { if (k === "peacock") { if (a.state !== "flee") { a.state = "display"; a.st = 8; a.displayCool = 16; } env.sound("peacock", a); } else if (k === "dog") { a.bark = 1; env.sound("dog", a); if (a.state === "rest") { a.state = "alert"; a.st = 1; } } else if (k === "monkey") { a.act = 4; a.actT = 4; env.sound("monkey", a); } } return; }
